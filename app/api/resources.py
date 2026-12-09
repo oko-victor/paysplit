@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,6 +12,10 @@ from app.db import get_db
 from app.models import Beneficiary, SplitRuleRecord, UserProfile, Wallet
 
 router = APIRouter(tags=["user resources"])
+
+
+class ProfileUpdate(BaseModel):
+    expected_salary_day: int | None = Field(default=None, ge=1, le=31)
 
 
 class WalletCreate(BaseModel):
@@ -62,6 +66,31 @@ class SplitRuleUpdate(BaseModel):
     percentage: Decimal | None = Field(default=None, gt=0, le=100)
     priority: int | None = Field(default=None, ge=1, le=10)
     is_active: bool | None = None
+
+
+@router.get("/profile")
+def get_profile(profile: UserProfile = Depends(current_profile)):
+    return {
+        "id": profile.id,
+        "email": profile.email,
+        "first_name": profile.first_name,
+        "last_name": profile.last_name,
+        "email_verified": profile.email_verified,
+        "kyc_status": profile.kyc_status,
+        "expected_salary_day": profile.expected_salary_day,
+    }
+
+
+@router.patch("/profile")
+def update_profile(
+    payload: ProfileUpdate,
+    profile: UserProfile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    profile.expected_salary_day = payload.expected_salary_day
+    db.commit()
+    db.refresh(profile)
+    return get_profile(profile)
 
 
 def _wallet_dict(item: Wallet):
