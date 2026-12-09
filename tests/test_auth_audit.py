@@ -47,7 +47,7 @@ def test_registration_creates_profile_and_audit_event_without_secrets(auth_clien
         json={
             "first_name": "Test",
             "last_name": "User",
-            "email": "auth@example.test",
+            "email": "auth@example.com",
             "password": "not-a-real-password",
         },
     )
@@ -57,10 +57,10 @@ def test_registration_creates_profile_and_audit_event_without_secrets(auth_clien
     db = session_factory()
     profile = db.get(UserProfile, "auth-user-1")
     event = db.scalar(select(AuditLog).where(AuditLog.action == "auth.registered"))
-    assert profile.email == "auth@example.test"
+    assert profile.email == "auth@example.com"
     assert event.user_id == "auth-user-1"
     assert event.details == {}
-    assert "auth@example.test" not in str(event.details)
+    assert "auth@example.com" not in str(event.details)
     db.close()
 
 
@@ -81,7 +81,7 @@ def test_successful_login_is_audited_without_tokens_or_email(auth_client):
     monkeypatch.setattr(auth_api.supabase_auth, "sign_in", fake_sign_in)
     response = client.post(
         "/auth/login",
-        json={"email": "login@example.test", "password": "not-a-real-password"},
+        json={"email": "login@example.com", "password": "not-a-real-password"},
     )
     assert response.status_code == 200
 
@@ -90,7 +90,7 @@ def test_successful_login_is_audited_without_tokens_or_email(auth_client):
     assert event.user_id == "auth-user-2"
     assert event.details == {}
     assert "sensitive-access-token" not in str(event.details)
-    assert "login@example.test" not in str(event.details)
+    assert "login@example.com" not in str(event.details)
     db.close()
 
 
@@ -104,7 +104,7 @@ def test_password_reset_audit_does_not_store_submitted_email(auth_client):
         auth_api.supabase_auth, "request_password_reset", fake_password_reset
     )
     response = client.post(
-        "/auth/password-reset", json={"email": "private@example.test"}
+        "/auth/password-reset", json={"email": "private@example.com"}
     )
     assert response.status_code == 202
 
@@ -115,5 +115,5 @@ def test_password_reset_audit_does_not_store_submitted_email(auth_client):
     assert event.user_id is None
     assert event.actor_type == "anonymous"
     assert event.details == {}
-    assert "private@example.test" not in str(event.details)
+    assert "private@example.com" not in str(event.details)
     db.close()
