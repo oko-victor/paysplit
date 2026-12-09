@@ -260,3 +260,29 @@ def test_deletions_write_only_their_own_audit_events(client):
     assert "beneficiary.deleted" in actions
     assert actions.count("beneficiary.deleted") == 1
     assert actions.count("split_rule.deleted") == 1
+
+
+def test_wallet_activity_returns_empty_for_new_wallet(client):
+    wallet = client.post("/wallets", json={"name": "Emergency", "category": "Savings"}).json()
+    response = client.get(f"/wallets/{wallet['id']}/activity")
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "limit": 50, "offset": 0}
+
+
+def test_wallet_activity_is_owner_scoped_and_validates_pagination(client):
+    wallet = client.post("/wallets", json={"name": "Emergency", "category": "Savings"}).json()
+    assert client.get(f"/wallets/{wallet['id']}/activity?limit=101").status_code == 422
+
+    async def other_profile():
+        return UserProfile(
+            id="test-user-2",
+            email="two@example.test",
+            first_name="Other",
+            last_name="User",
+            email_verified=True,
+            kyc_status="not_started",
+        )
+
+    app.dependency_overrides[current_profile] = other_profile
+    response = client.get(f"/wallets/{wallet['id']}/activity")
+    assert response.status_code == 404
