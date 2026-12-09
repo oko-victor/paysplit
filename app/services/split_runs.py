@@ -8,6 +8,7 @@ from app.models import (
     SplitRuleRecord, SplitRun, SplitRunItem, Wallet, new_id,
 )
 from app.services.split_engine import SplitRule, calculate_split
+from app.services.audit import record_audit_event
 
 
 class SplitRunError(ValueError):
@@ -148,6 +149,14 @@ def create_split_preview(db: Session, *, user_id: str, salary_transaction_id: st
         for allocation in result.allocations
     ]
     db.add_all(items)
+    record_audit_event(
+        db,
+        user_id=user_id,
+        action="split_run.previewed",
+        entity_type="split_run",
+        entity_id=run.id,
+        details={"rule_count": len(items), "salary_transaction_id": source.id},
+    )
     db.commit()
     db.refresh(run)
     return SplitRunPlan(run, tuple(items))
