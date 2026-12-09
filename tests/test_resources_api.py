@@ -109,7 +109,9 @@ def test_beneficiary_create_and_list(client):
         },
     )
     assert created.status_code == 201
-    assert client.get("/beneficiaries").json()["items"][0]["name"] == "Landlord"
+    beneficiary = client.get("/beneficiaries").json()["items"][0]
+    assert beneficiary["name"] == "Landlord"
+    assert beneficiary["account_number"] == "******6789"
 
 
 def test_split_rule_requires_owned_destination(client):
