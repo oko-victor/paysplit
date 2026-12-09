@@ -49,3 +49,13 @@ Provider choice and capability must be verified against the candidate's own sand
 ## Current status
 
 This is a backend foundation, not a complete or deployed product. SQLAlchemy models and a double-entry ledger posting service are present, but formal database migrations, ledger balance/read APIs, salary-account provisioning, verified provider-backed KYC, a complete payment adapter, webhook-to-payment reconciliation, split-run orchestration, scheduling, admin APIs, notifications, receipts/statements and deployment remain outstanding. The webhook endpoint only verifies a Paystack test-mode signature and records an idempotent event; it does not credit a salary balance, trigger a split or initiate a transfer. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
+
+### Split-run preview (no money movement)
+
+- `POST /split-runs/preview` accepts a previously reconciled `salary_transaction_id`.
+- The service requires a successful salary pay-in ledger transaction, an active salary account, and a matching NGN salary-collection ledger account.
+- Active rules are evaluated in priority and creation order using integer kobo and the original salary credit as the percentage base.
+- Each rule outcome is persisted in `split_run_items`, including requested and available amounts and insufficient-funds skips.
+- Repeating the same preview for the same salary transaction returns the existing plan (idempotent).
+- `GET /split-runs/{run_id}` returns the saved preview.
+- These endpoints are deliberately preview-only: they do not debit wallets, initiate bank transfers, or claim that any allocation has been executed. Provider reconciliation and the execution/transfer layer are still outstanding.
