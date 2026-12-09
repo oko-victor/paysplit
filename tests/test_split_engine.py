@@ -98,3 +98,21 @@ def test_allocations_never_exceed_salary():
     )
     assert result.allocated_kobo <= result.salary_kobo
     assert result.allocated_kobo + result.remaining_kobo == result.salary_kobo
+
+
+
+def test_available_funds_can_be_less_than_original_salary():
+    result = calculate_split(
+        10_000,
+        [rule("percent", "percentage", Decimal("20"), 1, 1)],
+        available_kobo=6_000,
+    )
+    assert result.allocations[0].requested_kobo == 2_000
+    assert result.allocated_kobo == 2_000
+    assert result.remaining_kobo == 4_000
+    assert result.allocated_kobo + result.remaining_kobo == 6_000
+
+
+def test_available_funds_cannot_exceed_original_salary():
+    with pytest.raises(ValueError, match="Available funds"):
+        calculate_split(10_000, [], available_kobo=10_001)
