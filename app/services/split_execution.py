@@ -46,12 +46,14 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
     ))
     if salary is None:
         raise SplitExecutionError("An active salary account is required")
+    # Lock the source account row on databases that support row-level locks so
+    # concurrent split runs cannot both spend the same available balance.
     salary_ledger = db.scalar(select(LedgerAccount).where(
         LedgerAccount.user_id == user_id,
         LedgerAccount.account_type == "salary_collection",
         LedgerAccount.reference_id == salary.id,
         LedgerAccount.currency == "NGN",
-    ))
+    ).with_for_update())
     if salary_ledger is None:
         raise SplitExecutionError("Salary collection ledger account is not provisioned")
 
