@@ -23,6 +23,9 @@ Backend foundation for the PaySplit assessment, following the supplied Project S
 - User audit events for registration, successful login, email verification, password reset requests, password updates, profile, wallet, beneficiary, split-rule and split-run changes, with an authenticated audit-history endpoint.
 - Beneficiary bank account numbers are masked in API responses.
 - Automated tests for money conversion, split calculations, available-funds handling, internal wallet allocation idempotency, ledger posting, resource APIs, ownership isolation, profile validation, salary-account masking, eligibility and webhook signature/idempotency.
+- Separate admin login using environment-managed credentials and short-lived, role-scoped admin JWTs.
+- Read-only admin dashboard and paginated views for users, salary accounts, transactions, wallets, beneficiaries, split rules and split-run outcomes.
+- Admin access audit events; sensitive bank account numbers remain masked in admin list responses.
 - GitHub Actions workflow for running the test suite.
 
 ## Run locally
@@ -30,7 +33,7 @@ Backend foundation for the PaySplit assessment, following the supplied Project S
 1. Use Python 3.11 or newer.
 2. Create and activate a virtual environment: `python -m venv .venv && source .venv/bin/activate`
 3. Install dependencies: `pip install -e ".[dev]"`
-4. Copy `.env.example` to `.env` and set a long random `JWT_SECRET`. Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` from your own Supabase project for authentication endpoints.
+4. Copy `.env.example` to `.env` and set a long random `JWT_SECRET`. Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` from your own Supabase project for customer authentication endpoints. Configure `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` in the hosting secret manager for the separate admin login; do not commit either value.
 5. Apply the database schema: `alembic upgrade head`.
 6. Start the API: `uvicorn app.main:app --reload`.
 7. Open `http://127.0.0.1:8000/docs`.
@@ -57,7 +60,7 @@ Provider choice and capability must be verified against the candidate's own sand
 
 ## Current status
 
-This is a backend foundation, not a complete or deployed product. Wallet balances and transaction history are derived from the ledger. Split previews and internal wallet allocation ledger postings are implemented with per-rule idempotency. Beneficiary allocations remain pending external payout; no bank transfer is initiated. Provider-backed salary-account provisioning, verified provider-backed KYC, a complete payment adapter, webhook-to-payment reconciliation, automated scheduling, admin APIs, notifications, receipts/statements and deployment remain outstanding. Audit coverage includes authentication, user resource changes and split-run previews/execution; admin audit events remain outstanding. The webhook endpoint only verifies a Paystack test-mode signature and records an idempotent event; it does not credit a salary balance or trigger a split. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
+This is a backend foundation, not a complete or deployed product. Wallet balances and transaction history are derived from the ledger. Split previews and internal wallet allocation ledger postings are implemented with per-rule idempotency. Beneficiary allocations remain pending external payout; no bank transfer is initiated. Provider-backed salary-account provisioning, verified provider-backed KYC, a complete payment adapter, webhook-to-payment reconciliation, automated scheduling, admin write/workflow actions, notifications, receipts/statements and deployment remain outstanding. The admin API is currently read-only and uses one environment-managed admin credential; production multi-admin account lifecycle, role management and password-reset delivery are not yet implemented. Admin login and admin read actions are audited. The webhook endpoint only verifies a Paystack test-mode signature and records an idempotent event; it does not credit a salary balance or trigger a split. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
 
 ### Split runs and internal wallet allocations
 
