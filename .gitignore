@@ -4,7 +4,10 @@ __pycache__/
 venv/
 .env
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 *.db
 .DS_Store
+dist/
+build/
