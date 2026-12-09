@@ -9,7 +9,11 @@ Backend foundation for the PaySplit assessment, following the supplied Project S
 - Integer-kobo money conversion and percentage helpers.
 - Deterministic split calculation: ascending priority, earlier-created rule wins ties, percentages use the original confirmed salary amount, insufficient-funds rules are skipped in full, and remainder stays in the salary account.
 - Supabase Auth adapter for registration, email verification, password login/reset/update and current-user lookup (requires a configured Supabase project).
-- Initial automated tests for split logic and money conversion.
+- SQLAlchemy persistence foundation and relational models for profiles, wallets, beneficiaries, split rules, salary accounts, split runs and ledger records.
+- User-owned profile, wallet, beneficiary and split-rule APIs with ownership checks and validation.
+- Expected salary day profile setting (display-only; it does not trigger processing).
+- Balanced, idempotent double-entry ledger posting service.
+- Automated tests for money conversion, split calculations, ledger posting, resource APIs, ownership isolation and profile validation.
 - GitHub Actions workflow for running the test suite.
 
 ## Run locally
@@ -41,4 +45,4 @@ Provider choice and capability must be verified against the candidate's own sand
 
 ## Current status
 
-This is an initial backend foundation, not a complete or deployed product. Database models and migrations, persistent double-entry ledger, user-owned resource APIs, provider-backed KYC and payment adapters, webhooks, salary-account provisioning, scheduling, admin APIs, notifications, receipts/statements, reconciliation and deployment remain outstanding. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end flow is claimed as complete yet.
+This is a backend foundation, not a complete or deployed product. SQLAlchemy models and a double-entry ledger posting service are present, but formal database migrations, ledger balance/read APIs, salary-account provisioning, verified provider-backed KYC and payment adapters, signed webhooks and reconciliation, split-run orchestration, scheduling, admin APIs, notifications, receipts/statements and deployment remain outstanding. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
