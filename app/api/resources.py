@@ -3,13 +3,13 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import current_profile
 from app.db import get_db
-from app.models import Beneficiary, SplitRuleRecord, UserProfile, Wallet
+from app.models import Beneficiary, LedgerAccount, LedgerEntry, SplitRuleRecord, UserProfile, Wallet
 
 router = APIRouter(tags=["user resources"])
 
@@ -132,6 +132,13 @@ def create_wallet(
 ):
     item = Wallet(user_id=profile.id, **payload.model_dump())
     db.add(item)
+    db.flush()
+    db.add(LedgerAccount(
+        user_id=profile.id,
+        account_type="wallet",
+        reference_id=item.id,
+        currency="NGN",
+    ))
     db.commit()
     db.refresh(item)
     return _wallet_dict(item)
@@ -141,6 +148,39 @@ def create_wallet(
 def list_wallets(profile: UserProfile = Depends(current_profile), db: Session = Depends(get_db)):
     items = db.scalars(select(Wallet).where(Wallet.user_id == profile.id).order_by(Wallet.created_at)).all()
     return {"items": [_wallet_dict(item) for item in items]}
+
+
+@router.get("/wallets/{wallet_id}/balance")
+def get_wallet_balance(
+    wallet_id: str,
+    profile: UserProfile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    wallet = db.scalar(select(Wallet).where(
+        Wallet.id == wallet_id, Wallet.user_id == profile.id
+    ))
+    if wallet is None:
+        raise HTTPException(status_code=404, detail="Wallet not found")
+    account = db.scalar(select(LedgerAccount).where(
+        LedgerAccount.user_id == profile.id,
+        LedgerAccount.account_type == "wallet",
+        LedgerAccount.reference_id == wallet.id,
+        LedgerAccount.currency == "NGN",
+    ))
+    if account is None:
+        return {"wallet_id": wallet.id, "balance_kobo": 0, "currency": "NGN"}
+    totals = db.execute(
+        select(LedgerEntry.direction, func.coalesce(func.sum(LedgerEntry.amount_kobo), 0))
+        .where(LedgerEntry.account_id == account.id, LedgerEntry.currency == "NGN")
+        .group_by(LedgerEntry.direction)
+    ).all()
+    credits = sum(int(total or 0) for direction, total in totals if direction == "credit")
+    debits = sum(int(total or 0) for direction, total in totals if direction == "debit")
+    return {
+        "wallet_id": wallet.id,
+        "balance_kobo": credits - debits,
+        "currency": "NGN",
+    }
 
 
 @router.patch("/wallets/{wallet_id}")
