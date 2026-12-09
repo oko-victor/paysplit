@@ -152,3 +152,23 @@ class SplitRun(Base):
     remaining_kobo: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(24), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ProviderWebhookEvent(Base):
+    __tablename__ = "provider_webhook_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    event_key: Mapped[str] = mapped_column(String(180), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    external_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    amount_kobo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    processing_status: Mapped[str] = mapped_column(String(32), default="received", nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    __table_args__ = (
+        UniqueConstraint("provider", "event_key", name="uq_provider_webhook_event"),
+        CheckConstraint("amount_kobo IS NULL OR amount_kobo > 0"),
+    )
