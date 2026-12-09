@@ -126,10 +126,12 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
     run.remaining_kobo = current_balance
     if external_pending and not wallet_successes:
         run.status = "pending_external_transfer"
-    elif external_pending or skipped:
+    elif wallet_successes and (external_pending or skipped):
         run.status = "partially_completed"
     elif wallet_successes:
         run.status = "successful"
+    elif skipped:
+        run.status = "failed"
     else:
         run.status = "successful"
     db.commit()
