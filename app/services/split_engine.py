@@ -49,7 +49,9 @@ class SplitResult:
     status: SplitStatus
 
 
-def calculate_split(salary_kobo: int, rules: list[SplitRule]) -> SplitResult:
+def calculate_split(
+    salary_kobo: int, rules: list[SplitRule], *, available_kobo: int | None = None
+) -> SplitResult:
     """Evaluate rules in priority order using the original salary as percentage base.
 
     A rule either receives its full requested amount or is skipped. The engine
@@ -58,8 +60,17 @@ def calculate_split(salary_kobo: int, rules: list[SplitRule]) -> SplitResult:
     if salary_kobo <= 0:
         raise ValueError("Salary must be greater than zero")
 
+    initial_available = salary_kobo if available_kobo is None else available_kobo
+    if (
+        isinstance(initial_available, bool)
+        or not isinstance(initial_available, int)
+        or initial_available < 0
+        or initial_available > salary_kobo
+    ):
+        raise ValueError("Available funds must be between zero and the original salary amount")
+
     ordered = sorted(rules, key=lambda rule: (rule.priority, rule.created_order))
-    remaining = salary_kobo
+    remaining = initial_available
     allocations: list[Allocation] = []
     successful = 0
 
@@ -100,7 +111,7 @@ def calculate_split(salary_kobo: int, rules: list[SplitRule]) -> SplitResult:
             )
         )
 
-    allocated = salary_kobo - remaining
+    allocated = initial_available - remaining
     skipped = any(a.status == AllocationStatus.SKIPPED_INSUFFICIENT_FUNDS for a in allocations)
     if successful and skipped:
         status = SplitStatus.PARTIALLY_COMPLETED
