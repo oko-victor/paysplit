@@ -433,3 +433,36 @@ def list_transactions(
             ],
         })
     return {"items": items, "limit": limit, "offset": offset}
+
+
+@router.get("/audit-logs")
+def list_audit_logs(
+    limit: int = 50,
+    offset: int = 0,
+    profile: UserProfile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit must be 1-100 and offset cannot be negative")
+    events = db.scalars(
+        select(AuditLog)
+        .where(AuditLog.user_id == profile.id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": event.id,
+                "action": event.action,
+                "entity_type": event.entity_type,
+                "entity_id": event.entity_id,
+                "details": event.details,
+                "created_at": event.created_at,
+            }
+            for event in events
+        ],
+        "limit": limit,
+        "offset": offset,
+    }
