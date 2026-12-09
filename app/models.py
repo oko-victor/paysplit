@@ -172,3 +172,24 @@ class ProviderWebhookEvent(Base):
         UniqueConstraint("provider", "event_key", name="uq_provider_webhook_event"),
         CheckConstraint("amount_kobo IS NULL OR amount_kobo > 0"),
     )
+
+
+class SplitRunItem(Base):
+    __tablename__ = "split_run_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    split_run_id: Mapped[str] = mapped_column(ForeignKey("split_runs.id", ondelete="CASCADE"), index=True)
+    rule_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    destination_type: Mapped[str] = mapped_column(String(12), nullable=False)
+    destination_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False)
+    requested_kobo: Mapped[int] = mapped_column(Integer, nullable=False)
+    available_kobo: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    __table_args__ = (
+        UniqueConstraint("split_run_id", "rule_id", name="uq_split_run_rule"),
+        CheckConstraint("requested_kobo > 0"),
+        CheckConstraint("available_kobo >= 0"),
+    )
