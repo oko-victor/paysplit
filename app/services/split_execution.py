@@ -5,6 +5,7 @@ from app.models import (
     LedgerAccount, LedgerEntry, SplitRun, SplitRunItem, Wallet, SalaryAccount,
 )
 from app.services.ledger import EntryInput, LedgerValidationError, post_ledger_transaction
+from app.services.audit import record_audit_event
 
 
 class SplitExecutionError(ValueError):
@@ -144,6 +145,18 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
         run.status = "failed"
     else:
         run.status = "successful"
+    record_audit_event(
+        db,
+        user_id=user_id,
+        action="split_run.executed",
+        entity_type="split_run",
+        entity_id=run.id,
+        details={
+            "wallet_allocations": wallet_successes,
+            "skipped_rules": skipped,
+            "pending_beneficiary_transfers": external_pending,
+        },
+    )
     db.commit()
     db.refresh(run)
     return run
