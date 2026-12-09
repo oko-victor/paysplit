@@ -1,4 +1,7 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.api.auth import router as auth_router
 from app.api.resources import router as resources_router
@@ -8,6 +11,7 @@ from app.api.admin import router as admin_router
 from app.api.receipts import router as receipts_router
 from app.api.notifications import router as notifications_router
 from app.core.config import settings
+from app.db import get_db
 
 
 app = FastAPI(
@@ -28,6 +32,16 @@ app.include_router(notifications_router)
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "environment": settings.app_env}
+
+
+@app.get("/ready", tags=["system"])
+def readiness(db: Session = Depends(get_db)) -> dict[str, str]:
+    """Report readiness only when the configured database can answer a query."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as error:
+        raise HTTPException(status_code=503, detail="Database unavailable") from error
+    return {"status": "ready"}
 
 
 @app.get("/", tags=["system"])
