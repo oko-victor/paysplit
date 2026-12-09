@@ -80,6 +80,12 @@ def test_preview_persists_ordered_allocations_without_moving_money(db):
     assert db.scalar(select(LedgerTransaction).where(
         LedgerTransaction.transaction_type == "wallet_allocation"
     )) is None
+    preview_audit = db.scalar(select(AuditLog).where(
+        AuditLog.action == "split_run.previewed",
+        AuditLog.entity_id == plan.run.id,
+    ))
+    assert preview_audit is not None
+    assert preview_audit.details["rule_count"] == 1
 
 
 def test_preview_is_idempotent_for_the_same_salary_transaction(db):
