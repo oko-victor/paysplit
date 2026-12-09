@@ -226,3 +226,37 @@ def test_wallet_changes_are_recorded_in_audit_log(client):
 def test_audit_log_validates_pagination(client):
     assert client.get("/audit-logs?limit=101").status_code == 422
     assert client.get("/audit-logs?offset=-1").status_code == 422
+
+
+def test_deletions_write_only_their_own_audit_events(client):
+    wallet = client.post("/wallets", json={"name": "Reserve", "category": "Savings"}).json()
+    beneficiary = client.post(
+        "/beneficiaries",
+        json={
+            "name": "Rent",
+            "category": "Housing",
+            "bank_code": "000001",
+            "account_number": "0123456789",
+        },
+    ).json()
+    rule = client.post(
+        "/split-rules",
+        json={
+            "destination_type": "wallet",
+            "destination_id": wallet["id"],
+            "method": "fixed",
+            "fixed_amount_kobo": 100000,
+            "priority": 1,
+        },
+    ).json()
+
+    assert client.delete(f"/split-rules/{rule['id']}").status_code == 204
+    assert client.delete(f"/wallets/{wallet['id']}").status_code == 204
+    assert client.delete(f"/beneficiaries/{beneficiary['id']}").status_code == 204
+
+    actions = [event["action"] for event in client.get("/audit-logs").json()["items"]]
+    assert "split_rule.deleted" in actions
+    assert "wallet.deleted" in actions
+    assert "beneficiary.deleted" in actions
+    assert actions.count("beneficiary.deleted") == 1
+    assert actions.count("split_rule.deleted") == 1
