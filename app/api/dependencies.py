@@ -8,7 +8,7 @@ from app.models import UserProfile
 from app.providers.supabase_auth import AuthProviderError, supabase_auth
 
 
-def current_profile(
+async def current_profile(
     authorization: Annotated[str | None, Header()] = None,
     db: Session = Depends(get_db),
 ) -> UserProfile:
@@ -19,11 +19,10 @@ def current_profile(
         raise HTTPException(status_code=401, detail="Bearer access token required")
 
     try:
-        auth_user = __import__("asyncio").run(supabase_auth.get_user(token))
+        auth_user = await supabase_auth.get_user(token)
     except AuthProviderError as error:
-        raise HTTPException(status_code=401, detail="Invalid or expired access token") from error
-    except RuntimeError as error:
-        raise HTTPException(status_code=503, detail="Authentication unavailable") from error
+        status = error.status_code if 400 <= error.status_code < 500 else 502
+        raise HTTPException(status_code=status, detail="Authentication provider rejected the token") from error
 
     user_id = auth_user.get("id")
     email = auth_user.get("email")
@@ -41,10 +40,10 @@ def current_profile(
             email_verified=bool(auth_user.get("email_confirmed_at")),
         )
         db.add(profile)
-        db.commit()
-        db.refresh(profile)
     else:
         profile.email = email
         profile.email_verified = bool(auth_user.get("email_confirmed_at"))
-        db.commit()
+
+    db.commit()
+    db.refresh(profile)
     return profile
