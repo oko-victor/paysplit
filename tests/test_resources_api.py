@@ -205,3 +205,22 @@ def test_transaction_history_returns_empty_for_new_user(client):
 def test_transaction_history_validates_pagination(client):
     assert client.get("/transactions?limit=101").status_code == 422
     assert client.get("/transactions?offset=-1").status_code == 422
+
+
+def test_wallet_changes_are_recorded_in_audit_log(client):
+    created = client.post("/wallets", json={"name": "Reserve", "category": "Savings"})
+    assert created.status_code == 201
+
+    response = client.get("/audit-logs")
+    assert response.status_code == 200
+    events = response.json()["items"]
+    assert any(
+        event["action"] == "wallet.created"
+        and event["entity_id"] == created.json()["id"]
+        for event in events
+    )
+
+
+def test_audit_log_validates_pagination(client):
+    assert client.get("/audit-logs?limit=101").status_code == 422
+    assert client.get("/audit-logs?offset=-1").status_code == 422
