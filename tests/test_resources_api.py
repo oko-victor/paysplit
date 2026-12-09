@@ -193,3 +193,15 @@ def test_wallet_balance_is_not_visible_to_another_user(client):
     app.dependency_overrides[current_profile] = other_profile
     response = client.get(f"/wallets/{wallet['id']}/balance")
     assert response.status_code == 404
+
+
+
+def test_transaction_history_returns_empty_for_new_user(client):
+    response = client.get("/transactions")
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "limit": 50, "offset": 0}
+
+
+def test_transaction_history_validates_pagination(client):
+    assert client.get("/transactions?limit=101").status_code == 422
+    assert client.get("/transactions?offset=-1").status_code == 422
