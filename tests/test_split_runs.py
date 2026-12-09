@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base
 from app.models import (
-    LedgerAccount, LedgerEntry, LedgerTransaction, SalaryAccount,
+    AuditLog, LedgerAccount, LedgerEntry, LedgerTransaction, SalaryAccount,
     SplitRuleRecord, SplitRunItem, UserProfile, Wallet,
 )
 from app.services.split_runs import SplitRunError, create_split_preview
@@ -128,6 +128,12 @@ def test_execute_posts_wallet_allocation_once_and_updates_balance(db):
         LedgerTransaction.transaction_type == "wallet_allocation"
     ))
     assert allocation_count == 1
+    audit_event = db.scalar(select(AuditLog).where(
+        AuditLog.action == "split_run.executed",
+        AuditLog.entity_id == plan.run.id,
+    ))
+    assert audit_event is not None
+    assert audit_event.details["wallet_allocations"] == 1
 
     repeated = execute_internal_wallet_allocations(
         db, user_id="user-1", run_id=plan.run.id
