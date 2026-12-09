@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.api.auth import router as auth_router
 from app.api.resources import router as resources_router
+from app.api.payments import router as payments_router
 from app.core.config import settings
 from app.db import Base, engine
 from app import models  # noqa: F401 - registers SQLAlchemy models
@@ -9,12 +10,13 @@ from app import models  # noqa: F401 - registers SQLAlchemy models
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.3.0",
+    version="0.4.0",
     description="Backend API for salary allocation, wallets, beneficiaries and split execution.",
 )
 
 app.include_router(auth_router)
 app.include_router(resources_router)
+app.include_router(payments_router)
 
 
 @app.on_event("startup")
