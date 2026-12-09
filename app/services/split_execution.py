@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    LedgerAccount, LedgerEntry, SplitRun, SplitRunItem, Wallet, SalaryAccount,
+    LedgerAccount, LedgerEntry, Notification, SplitRun, SplitRunItem, Wallet, SalaryAccount,
 )
 from app.services.ledger import EntryInput, LedgerValidationError, post_ledger_transaction
 from app.services.audit import record_audit_event
@@ -145,6 +145,44 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
         run.status = "failed"
     else:
         run.status = "successful"
+    notification_details = {
+        "split_run_id": run.id,
+        "allocated_kobo": run.allocated_kobo,
+        "remaining_kobo": run.remaining_kobo,
+    }
+    if run.status == "successful":
+        notification_type = "split.completed"
+        title = "Split completed"
+        message = (
+            f"Your split completed. NGN {run.allocated_kobo / 100:,.2f} "
+            "was allocated to internal wallets. Beneficiary bank transfers are not included."
+        )
+    elif run.status == "partially_completed":
+        notification_type = "split.partially_completed"
+        title = "Split partially completed"
+        message = (
+            f"NGN {run.allocated_kobo / 100:,.2f} was allocated to internal wallets. "
+            "Some rules were skipped or are awaiting external provider processing."
+        )
+    elif run.status == "pending_external_transfer":
+        notification_type = "split.pending_external_transfer"
+        title = "Split awaiting bank transfer"
+        message = (
+            "Your split plan includes beneficiary transfers that are awaiting provider "
+            "processing. No bank transfer has been sent yet."
+        )
+    else:
+        notification_type = "split.failed"
+        title = "Split could not be completed"
+        message = "No internal wallet allocations were completed. Review your split run."
+    db.add(Notification(
+        user_id=user_id,
+        notification_type=notification_type,
+        title=title,
+        message=message,
+        data=notification_details,
+    ))
+
     record_audit_event(
         db,
         user_id=user_id,
