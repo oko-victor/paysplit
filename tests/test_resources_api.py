@@ -164,3 +164,32 @@ def test_profile_expected_salary_day_can_be_updated(client):
 def test_profile_rejects_invalid_expected_salary_day(client):
     response = client.patch("/profile", json={"expected_salary_day": 32})
     assert response.status_code == 422
+
+
+def test_new_wallet_starts_with_zero_ledger_balance(client):
+    wallet = client.post("/wallets", json={"name": "Emergency", "category": "Savings"}).json()
+    response = client.get(f"/wallets/{wallet['id']}/balance")
+    assert response.status_code == 200
+    assert response.json() == {
+        "wallet_id": wallet["id"],
+        "balance_kobo": 0,
+        "currency": "NGN",
+    }
+
+
+def test_wallet_balance_is_not_visible_to_another_user(client):
+    wallet = client.post("/wallets", json={"name": "Emergency", "category": "Savings"}).json()
+
+    async def other_profile():
+        return UserProfile(
+            id="test-user-2",
+            email="two@example.test",
+            first_name="Other",
+            last_name="User",
+            email_verified=True,
+            kyc_status="not_started",
+        )
+
+    app.dependency_overrides[current_profile] = other_profile
+    response = client.get(f"/wallets/{wallet['id']}/balance")
+    assert response.status_code == 404
