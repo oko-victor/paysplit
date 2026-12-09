@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer,
-    Numeric, String, Text, UniqueConstraint,
+    JSON, Numeric, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -193,3 +193,18 @@ class SplitRunItem(Base):
         CheckConstraint("requested_kobo > 0"),
         CheckConstraint("available_kobo >= 0"),
     )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("user_profiles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    actor_type: Mapped[str] = mapped_column(String(20), default="user", nullable=False)
+    action: Mapped[str] = mapped_column(String(80), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
