@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -87,9 +87,13 @@ def update_profile(
     profile: UserProfile = Depends(current_profile),
     db: Session = Depends(get_db),
 ):
-    profile.expected_salary_day = payload.expected_salary_day
+    db.execute(
+        update(UserProfile)
+        .where(UserProfile.id == profile.id)
+        .values(expected_salary_day=payload.expected_salary_day)
+    )
     db.commit()
-    db.refresh(profile)
+    profile.expected_salary_day = payload.expected_salary_day
     return get_profile(profile)
 
 
