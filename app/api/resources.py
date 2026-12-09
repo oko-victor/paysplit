@@ -350,3 +350,73 @@ def delete_split_rule(
     db.delete(item)
     db.commit()
     return Response(status_code=204)
+
+
+
+@router.get("/transactions")
+def list_transactions(
+    limit: int = 50,
+    offset: int = 0,
+    profile: UserProfile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    """Return the authenticated user's ledger-backed transaction history."""
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit must be 1-100 and offset cannot be negative")
+
+    transactions = db.scalars(
+        select(LedgerEntry.transaction_id)
+        .join(LedgerAccount, LedgerAccount.id == LedgerEntry.account_id)
+        .where(LedgerAccount.user_id == profile.id)
+        .group_by(LedgerEntry.transaction_id)
+        .order_by(func.max(LedgerEntry.created_at).desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    if not transactions:
+        return {"items": [], "limit": limit, "offset": offset}
+
+    records = db.scalars(
+        select(__import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction)
+        .where(
+            __import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction.id.in_(transactions),
+            __import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction.user_id == profile.id,
+        )
+        .order_by(
+            __import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction.created_at.desc()
+        )
+    ).all()
+
+    items = []
+    for transaction in records:
+        entries = db.execute(
+            select(LedgerEntry, LedgerAccount)
+            .join(LedgerAccount, LedgerAccount.id == LedgerEntry.account_id)
+            .where(
+                LedgerEntry.transaction_id == transaction.id,
+                LedgerAccount.user_id == profile.id,
+            )
+            .order_by(LedgerEntry.created_at)
+        ).all()
+        items.append({
+            "id": transaction.id,
+            "type": transaction.transaction_type,
+            "status": transaction.status,
+            "created_at": transaction.created_at,
+            "amount_kobo": sum(
+                entry.amount_kobo for entry, _account in entries
+                if entry.direction == "debit"
+            ),
+            "currency": entries[0][0].currency if entries else "NGN",
+            "entries": [
+                {
+                    "account_type": account.account_type,
+                    "direction": entry.direction,
+                    "amount_kobo": entry.amount_kobo,
+                    "currency": entry.currency,
+                }
+                for entry, account in entries
+            ],
+        })
+    return {"items": items, "limit": limit, "offset": offset}
