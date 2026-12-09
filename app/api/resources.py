@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import current_profile
 from app.db import get_db
-from app.models import Beneficiary, LedgerAccount, LedgerEntry, LedgerTransaction, SplitRuleRecord, UserProfile, Wallet
+from app.models import AuditLog, Beneficiary, LedgerAccount, LedgerEntry, LedgerTransaction, SplitRuleRecord, UserProfile, Wallet
+from app.services.audit import record_audit_event
 
 router = APIRouter(tags=["user resources"])
 
@@ -92,6 +93,7 @@ def update_profile(
         .where(UserProfile.id == profile.id)
         .values(expected_salary_day=payload.expected_salary_day)
     )
+    record_audit_event(db, user_id=profile.id, action="profile.updated", entity_type="profile", entity_id=profile.id, details={"changed_fields": ["expected_salary_day"]})
     db.commit()
     profile.expected_salary_day = payload.expected_salary_day
     return get_profile(profile)
@@ -139,6 +141,7 @@ def create_wallet(
         reference_id=item.id,
         currency="NGN",
     ))
+    record_audit_event(db, user_id=profile.id, action="wallet.created", entity_type="wallet", entity_id=item.id)
     db.commit()
     db.refresh(item)
     return _wallet_dict(item)
@@ -191,8 +194,10 @@ def update_wallet(
     item = db.scalar(select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == profile.id))
     if item is None:
         raise HTTPException(status_code=404, detail="Wallet not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    for key, value in changes.items():
         setattr(item, key, value)
+    record_audit_event(db, user_id=profile.id, action="wallet.updated", entity_type="wallet", entity_id=item.id, details={"changed_fields": sorted(changes)})
     db.commit()
     db.refresh(item)
     return _wallet_dict(item)
@@ -213,6 +218,9 @@ def delete_wallet(
     ))
     if rule:
         raise HTTPException(status_code=409, detail="Delete the wallet's split rule before deleting this wallet")
+    record_audit_event(db, user_id=profile.id, action="wallet.deleted", entity_type="wallet", entity_id=item.id)
+    record_audit_event(db, user_id=profile.id, action="beneficiary.deleted", entity_type="beneficiary", entity_id=item.id)
+    record_audit_event(db, user_id=profile.id, action="split_rule.deleted", entity_type="split_rule", entity_id=item.id)
     db.delete(item)
     db.commit()
     return Response(status_code=204)
@@ -225,6 +233,8 @@ def create_beneficiary(
 ):
     item = Beneficiary(user_id=profile.id, **payload.model_dump())
     db.add(item)
+    db.flush()
+    record_audit_event(db, user_id=profile.id, action="beneficiary.created", entity_type="beneficiary", entity_id=item.id)
     db.commit()
     db.refresh(item)
     return _beneficiary_dict(item)
@@ -246,8 +256,10 @@ def update_beneficiary(
     ))
     if item is None:
         raise HTTPException(status_code=404, detail="Beneficiary not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    for key, value in changes.items():
         setattr(item, key, value)
+    record_audit_event(db, user_id=profile.id, action="beneficiary.updated", entity_type="beneficiary", entity_id=item.id, details={"changed_fields": sorted(changes)})
     db.commit()
     db.refresh(item)
     return _beneficiary_dict(item)
@@ -299,6 +311,8 @@ def create_split_rule(
     item = SplitRuleRecord(user_id=profile.id, **payload.model_dump())
     db.add(item)
     try:
+        db.flush()
+        record_audit_event(db, user_id=profile.id, action="split_rule.created", entity_type="split_rule", entity_id=item.id)
         db.commit()
     except IntegrityError as error:
         db.rollback()
@@ -332,6 +346,7 @@ def update_split_rule(
     _validate_rule_values(method, fixed, percentage)
     for key, value in changes.items():
         setattr(item, key, value)
+    record_audit_event(db, user_id=profile.id, action="split_rule.updated", entity_type="split_rule", entity_id=item.id, details={"changed_fields": sorted(changes)})
     db.commit()
     db.refresh(item)
     return _rule_dict(item)
