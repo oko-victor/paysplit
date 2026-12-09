@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base
 from app.models import (
     AuditLog, LedgerAccount, LedgerEntry, LedgerTransaction, SalaryAccount,
-    SplitRuleRecord, SplitRunItem, UserProfile, Wallet,
+    Notification, SplitRuleRecord, SplitRunItem, UserProfile, Wallet,
 )
 from app.services.split_runs import SplitRunError, create_split_preview
 from app.services.split_execution import execute_internal_wallet_allocations
@@ -141,12 +141,24 @@ def test_execute_posts_wallet_allocation_once_and_updates_balance(db):
     assert audit_event is not None
     assert audit_event.details["wallet_allocations"] == 1
 
+    notifications = db.scalars(select(Notification).where(
+        Notification.user_id == "user-1",
+        Notification.notification_type == "split.completed",
+    )).all()
+    assert len(notifications) == 1
+    assert notifications[0].data["split_run_id"] == plan.run.id
+    assert "internal wallets" in notifications[0].message
+
     repeated = execute_internal_wallet_allocations(
         db, user_id="user-1", run_id=plan.run.id
     )
     assert repeated.id == executed.id
     assert db.scalar(select(func.count(LedgerTransaction.id)).where(
         LedgerTransaction.transaction_type == "wallet_allocation"
+    )) == 1
+    assert db.scalar(select(func.count(Notification.id)).where(
+        Notification.user_id == "user-1",
+        Notification.notification_type == "split.completed",
     )) == 1
 
 
