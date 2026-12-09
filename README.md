@@ -19,6 +19,7 @@ Backend foundation for the PaySplit assessment, following the supplied Project S
 - Wallet ledger-account provisioning and ledger-derived wallet balances.
 - Internal wallet split execution with per-rule idempotency; beneficiary rules are recorded as pending external payout and are not sent to a bank.
 - Ledger-backed transaction history endpoint with pagination.
+- Downloadable ledger-backed CSV and PDF statements with bounded pagination.
 - Per-wallet activity endpoint backed by wallet ledger entries, with ownership checks and pagination.
 - User audit events for registration, successful login, email verification, password reset requests, password updates, profile, wallet, beneficiary, split-rule and split-run changes, with an authenticated audit-history endpoint.
 - Beneficiary bank account numbers are masked in API responses.
