@@ -220,8 +220,6 @@ def delete_wallet(
     if rule:
         raise HTTPException(status_code=409, detail="Delete the wallet's split rule before deleting this wallet")
     record_audit_event(db, user_id=profile.id, action="wallet.deleted", entity_type="wallet", entity_id=item.id)
-    record_audit_event(db, user_id=profile.id, action="beneficiary.deleted", entity_type="beneficiary", entity_id=item.id)
-    record_audit_event(db, user_id=profile.id, action="split_rule.deleted", entity_type="split_rule", entity_id=item.id)
     db.delete(item)
     db.commit()
     return Response(status_code=204)
@@ -283,6 +281,7 @@ def delete_beneficiary(
     ))
     if rule:
         raise HTTPException(status_code=409, detail="Delete the beneficiary's split rule before deleting this beneficiary")
+    record_audit_event(db, user_id=profile.id, action="beneficiary.deleted", entity_type="beneficiary", entity_id=item.id)
     db.delete(item)
     db.commit()
     return Response(status_code=204)
@@ -363,6 +362,7 @@ def delete_split_rule(
     ))
     if item is None:
         raise HTTPException(status_code=404, detail="Split rule not found")
+    record_audit_event(db, user_id=profile.id, action="split_rule.deleted", entity_type="split_rule", entity_id=item.id)
     db.delete(item)
     db.commit()
     return Response(status_code=204)
