@@ -6,6 +6,7 @@ from app.api.dependencies import current_profile
 from app.db import get_db
 from app.models import SplitRun, SplitRunItem, UserProfile
 from app.services.split_runs import SplitRunError, create_split_preview
+from app.services.split_execution import SplitExecutionError, execute_internal_wallet_allocations
 
 router = APIRouter(prefix="/split-runs", tags=["split runs"])
 
@@ -53,6 +54,28 @@ def preview_split(
     except SplitRunError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return _serialize(plan.run, list(plan.items))
+
+
+@router.post("/{run_id}/execute")
+def execute_split_run(
+    run_id: str,
+    profile: UserProfile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    if not profile.email_verified or profile.kyc_status != "approved":
+        raise HTTPException(status_code=403, detail="Verified email and approved KYC are required")
+    try:
+        run = execute_internal_wallet_allocations(db, user_id=profile.id, run_id=run_id)
+    except SplitExecutionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    items = db.scalars(
+        select(SplitRunItem).where(SplitRunItem.split_run_id == run.id)
+        .order_by(SplitRunItem.priority, SplitRunItem.created_at)
+    ).all()
+    result = _serialize(run, items)
+    result["execution_status"] = "internal_wallets_only"
+    result["money_moved"] = any(item.status == "successful" for item in items)
+    return result
 
 
 @router.get("/{run_id}")
