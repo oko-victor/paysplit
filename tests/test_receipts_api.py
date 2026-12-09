@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-long-enough-for-ci")
 
 import pytest
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -120,11 +121,7 @@ def test_receipt_does_not_expose_another_users_transaction(receipt_client):
     client, transaction_id = receipt_client
 
     async def other_profile():
-        session = TestingSession()
-        try:
-            return session.get(UserProfile, "other-user")
-        finally:
-            session.close()
+        return SimpleNamespace(id="other-user")
 
     app.dependency_overrides[current_profile] = other_profile
     response = client.get(f"/transactions/{transaction_id}/receipt")
