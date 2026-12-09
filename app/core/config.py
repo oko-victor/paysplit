@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 30
+    admin_email: str | None = None
+    admin_password: str | None = None
+    admin_token_minutes: int = 30
     paystack_secret_key: str | None = None
     paystack_base_url: str = "https://api.paystack.co"
     dojah_app_id: str | None = None
