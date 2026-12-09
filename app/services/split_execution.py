@@ -113,6 +113,7 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
                     EntryInput(salary_ledger.id, "debit", item.requested_kobo),
                     EntryInput(wallet_ledger.id, "credit", item.requested_kobo),
                 ],
+                commit=False,
             )
         except LedgerValidationError as error:
             raise SplitExecutionError(str(error)) from error
