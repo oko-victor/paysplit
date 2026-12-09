@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import current_profile
 from app.db import get_db
-from app.models import Beneficiary, LedgerAccount, LedgerEntry, SplitRuleRecord, UserProfile, Wallet
+from app.models import Beneficiary, LedgerAccount, LedgerEntry, LedgerTransaction, SplitRuleRecord, UserProfile, Wallet
 
 router = APIRouter(tags=["user resources"])
 
@@ -378,14 +378,12 @@ def list_transactions(
         return {"items": [], "limit": limit, "offset": offset}
 
     records = db.scalars(
-        select(__import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction)
+        select(LedgerTransaction)
         .where(
-            __import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction.id.in_(transactions),
-            __import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction.user_id == profile.id,
+            LedgerTransaction.id.in_(transactions),
+            LedgerTransaction.user_id == profile.id,
         )
-        .order_by(
-            __import__("app.models", fromlist=["LedgerTransaction"]).LedgerTransaction.created_at.desc()
-        )
+        .order_by(LedgerTransaction.created_at.desc())
     ).all()
 
     items = []
