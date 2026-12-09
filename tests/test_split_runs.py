@@ -136,3 +136,31 @@ def test_execute_posts_wallet_allocation_once_and_updates_balance(db):
     assert db.scalar(select(func.count(LedgerTransaction.id)).where(
         LedgerTransaction.transaction_type == "wallet_allocation"
     )) == 1
+
+
+
+def test_preview_uses_remaining_salary_funds_but_original_salary_percentage(db):
+    spend = LedgerTransaction(
+        id="prior-spend", user_id="user-1", transaction_type="manual_withdrawal",
+        idempotency_key="prior-spend-key", status="successful",
+    )
+    db.add(spend)
+    db.flush()
+    db.add_all([
+        LedgerEntry(
+            transaction_id=spend.id, account_id="salary-ledger", direction="debit",
+            amount_kobo=4_000, currency="NGN",
+        ),
+        LedgerEntry(
+            transaction_id=spend.id, account_id="clearing-ledger", direction="credit",
+            amount_kobo=4_000, currency="NGN",
+        ),
+    ])
+    db.commit()
+
+    plan = create_split_preview(db, user_id="user-1", salary_transaction_id="salary-tx-1")
+    assert plan.run.salary_amount_kobo == 10_000
+    assert plan.run.allocated_kobo == 2_000
+    assert plan.run.remaining_kobo == 4_000
+    assert plan.items[0].requested_kobo == 2_000
+    assert plan.items[0].available_kobo == 6_000
