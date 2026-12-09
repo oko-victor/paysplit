@@ -110,7 +110,8 @@ def _wallet_dict(item: Wallet):
 def _beneficiary_dict(item: Beneficiary):
     return {
         "id": item.id, "name": item.name, "category": item.category,
-        "bank_code": item.bank_code, "account_number": item.account_number,
+        "bank_code": item.bank_code,
+        "account_number": "*" * max(0, len(item.account_number) - 4) + item.account_number[-4:],
         "account_name": item.account_name, "narration": item.narration,
         "created_at": item.created_at,
     }
