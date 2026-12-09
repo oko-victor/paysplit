@@ -85,8 +85,9 @@ def create_split_preview(db: Session, *, user_id: str, salary_transaction_id: st
     credits = sum(int(total or 0) for direction, total in balance_rows if direction == "credit")
     debits = sum(int(total or 0) for direction, total in balance_rows if direction == "debit")
     available_balance = credits - debits
-    if available_balance < salary_credit:
-        raise SplitRunError("The confirmed salary funds are no longer fully available")
+    # A user may already have used part of this salary. Never preview more
+    # than the lesser of the original pay-in and the current ledger balance.
+    available_for_this_salary = min(max(available_balance, 0), int(salary_credit))
 
     records = db.scalars(
         select(SplitRuleRecord).where(
@@ -118,7 +119,9 @@ def create_split_preview(db: Session, *, user_id: str, salary_transaction_id: st
             created_order=order,
         ))
 
-    result = calculate_split(salary_credit, rules)
+    result = calculate_split(
+        int(salary_credit), rules, available_kobo=available_for_this_salary
+    )
     run = SplitRun(
         user_id=user_id,
         salary_transaction_id=source.id,
