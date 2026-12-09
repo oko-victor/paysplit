@@ -82,8 +82,20 @@ def test_wallet_create_and_list(client):
 
 def test_wallet_cannot_be_accessed_by_another_user(client):
     created = client.post("/wallets", json={"name": "Rent", "category": "Bills"}).json()
+
+    async def other_profile():
+        return UserProfile(
+            id="test-user-2",
+            email="two@example.test",
+            first_name="Other",
+            last_name="User",
+            email_verified=True,
+            kyc_status="not_started",
+        )
+
+    app.dependency_overrides[current_profile] = other_profile
     response = client.patch(f"/wallets/{created['id']}", json={"name": "Changed"})
-    assert response.status_code == 200
+    assert response.status_code == 404
 
 
 def test_beneficiary_create_and_list(client):
