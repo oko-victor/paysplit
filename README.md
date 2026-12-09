@@ -8,18 +8,20 @@ Backend foundation for the PaySplit assessment, following the supplied Project S
 - Health endpoint at `/health`.
 - Integer-kobo money conversion and percentage helpers.
 - Deterministic split calculation: ascending priority, earlier-created rule wins ties, percentages use the original confirmed salary amount, insufficient-funds rules are skipped in full, and remainder stays in the salary account.
-- Initial automated split-engine tests.
+- Supabase Auth adapter for registration, email verification, password login/reset/update and current-user lookup (requires a configured Supabase project).
+- Initial automated tests for split logic and money conversion.
+- GitHub Actions workflow for running the test suite.
 
 ## Run locally
 
 1. Use Python 3.11 or newer.
 2. Create and activate a virtual environment: `python -m venv .venv && source .venv/bin/activate`
 3. Install dependencies: `pip install -e ".[dev]"`
-4. Copy `.env.example` to `.env` and set a long random `JWT_SECRET`.
+4. Copy `.env.example` to `.env` and set a long random `JWT_SECRET`. Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` from your own Supabase project for authentication endpoints.
 5. Start the API: `uvicorn app.main:app --reload`
 6. Open `http://127.0.0.1:8000/docs`.
 
-Run tests with `pytest`.
+Run tests with `pytest`. GitHub Actions runs the same test suite on pushes and pull requests.
 
 ## Tool choices
 
@@ -39,4 +41,4 @@ Provider choice and capability must be verified against the candidate's own sand
 
 ## Current status
 
-This is an initial backend foundation, not a complete or deployed product. Authentication and email verification, database models and migrations, persistent double-entry ledger, user-owned resource APIs, KYC and payment adapters, webhooks, salary-account provisioning, scheduling, admin APIs, notifications, receipts/statements, reconciliation and deployment remain outstanding. No provider integration or end-to-end flow is claimed as complete yet.
+This is an initial backend foundation, not a complete or deployed product. Database models and migrations, persistent double-entry ledger, user-owned resource APIs, provider-backed KYC and payment adapters, webhooks, salary-account provisioning, scheduling, admin APIs, notifications, receipts/statements, reconciliation and deployment remain outstanding. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end flow is claimed as complete yet.
