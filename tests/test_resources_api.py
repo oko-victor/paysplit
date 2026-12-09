@@ -141,3 +141,14 @@ def test_only_one_rule_per_destination(client):
     }
     assert client.post("/split-rules", json=payload).status_code == 201
     assert client.post("/split-rules", json=payload).status_code == 409
+
+
+def test_profile_expected_salary_day_can_be_updated(client):
+    response = client.patch("/profile", json={"expected_salary_day": 31})
+    assert response.status_code == 200
+    assert response.json()["expected_salary_day"] == 31
+
+
+def test_profile_rejects_invalid_expected_salary_day(client):
+    response = client.patch("/profile", json={"expected_salary_day": 32})
+    assert response.status_code == 422
