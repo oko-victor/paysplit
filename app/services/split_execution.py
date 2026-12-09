@@ -1,0 +1,137 @@
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import (
+    LedgerAccount, LedgerEntry, SplitRun, SplitRunItem, Wallet, SalaryAccount,
+)
+from app.services.ledger import EntryInput, LedgerValidationError, post_ledger_transaction
+
+
+class SplitExecutionError(ValueError):
+    pass
+
+
+def _account_balance(db: Session, account_id: str) -> int:
+    totals = db.execute(
+        select(LedgerEntry.direction, func.coalesce(func.sum(LedgerEntry.amount_kobo), 0))
+        .where(LedgerEntry.account_id == account_id, LedgerEntry.currency == "NGN")
+        .group_by(LedgerEntry.direction)
+    ).all()
+    credits = sum(int(total or 0) for direction, total in totals if direction == "credit")
+    debits = sum(int(total or 0) for direction, total in totals if direction == "debit")
+    return credits - debits
+
+
+def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: str) -> SplitRun:
+    """Post wallet allocations once. Beneficiary rules remain pending provider payout."""
+    run = db.scalar(select(SplitRun).where(
+        SplitRun.id == run_id, SplitRun.user_id == user_id
+    ))
+    if run is None:
+        raise SplitExecutionError("Split run not found")
+
+    items = db.scalars(
+        select(SplitRunItem).where(SplitRunItem.split_run_id == run.id)
+        .order_by(SplitRunItem.priority, SplitRunItem.created_at)
+    ).all()
+
+    if run.status in {"successful", "partially_completed", "pending_external_transfer"}:
+        # A previously executed run is safe to fetch again; never start another allocation.
+        return run
+    if run.status != "planned":
+        raise SplitExecutionError("Only a planned split run can be executed")
+
+    salary = db.scalar(select(SalaryAccount).where(
+        SalaryAccount.user_id == user_id, SalaryAccount.status == "active"
+    ))
+    if salary is None:
+        raise SplitExecutionError("An active salary account is required")
+    salary_ledger = db.scalar(select(LedgerAccount).where(
+        LedgerAccount.user_id == user_id,
+        LedgerAccount.account_type == "salary_collection",
+        LedgerAccount.reference_id == salary.id,
+        LedgerAccount.currency == "NGN",
+    ))
+    if salary_ledger is None:
+        raise SplitExecutionError("Salary collection ledger account is not provisioned")
+
+    wallet_successes = 0
+    skipped = 0
+    external_pending = 0
+
+    for item in items:
+        if item.status == "skipped_insufficient_funds":
+            skipped += 1
+            continue
+        if item.status not in {"ready", "pending_external_transfer"}:
+            if item.status == "successful":
+                wallet_successes += 1
+            continue
+
+        if item.destination_type == "beneficiary":
+            item.status = "pending_external_transfer"
+            external_pending += 1
+            continue
+
+        wallet = db.scalar(select(Wallet).where(
+            Wallet.id == item.destination_id, Wallet.user_id == user_id
+        ))
+        if wallet is None:
+            raise SplitExecutionError("A wallet destination no longer exists")
+
+        wallet_ledger = db.scalar(select(LedgerAccount).where(
+            LedgerAccount.user_id == user_id,
+            LedgerAccount.account_type == "wallet",
+            LedgerAccount.reference_id == wallet.id,
+            LedgerAccount.currency == "NGN",
+        ))
+        if wallet_ledger is None:
+            wallet_ledger = LedgerAccount(
+                user_id=user_id, account_type="wallet",
+                reference_id=wallet.id, currency="NGN",
+            )
+            db.add(wallet_ledger)
+            db.flush()
+
+        available = _account_balance(db, salary_ledger.id)
+        if item.requested_kobo > available:
+            item.available_kobo = max(available, 0)
+            item.status = "skipped_insufficient_funds"
+            skipped += 1
+            db.flush()
+            continue
+
+        try:
+            post_ledger_transaction(
+                db,
+                user_id=user_id,
+                transaction_type="wallet_allocation",
+                idempotency_key=f"split:{run.id}:rule:{item.rule_id}",
+                entries=[
+                    EntryInput(salary_ledger.id, "debit", item.requested_kobo),
+                    EntryInput(wallet_ledger.id, "credit", item.requested_kobo),
+                ],
+            )
+        except LedgerValidationError as error:
+            raise SplitExecutionError(str(error)) from error
+        item.status = "successful"
+        item.available_kobo = available
+        wallet_successes += 1
+        db.flush()
+
+    current_balance = max(_account_balance(db, salary_ledger.id), 0)
+    run.allocated_kobo = sum(
+        item.requested_kobo for item in items if item.status == "successful"
+    )
+    run.remaining_kobo = current_balance
+    if external_pending and not wallet_successes:
+        run.status = "pending_external_transfer"
+    elif external_pending or skipped:
+        run.status = "partially_completed"
+    elif wallet_successes:
+        run.status = "successful"
+    else:
+        run.status = "successful"
+    db.commit()
+    db.refresh(run)
+    return run
