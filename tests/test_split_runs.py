@@ -11,6 +11,7 @@ from app.models import (
     SplitRuleRecord, SplitRunItem, UserProfile, Wallet,
 )
 from app.services.split_runs import SplitRunError, create_split_preview
+from app.services.split_execution import execute_internal_wallet_allocations
 
 
 @pytest.fixture
@@ -101,3 +102,37 @@ def test_preview_rejects_unconfirmed_salary_transaction(db):
 def test_preview_rejects_another_users_salary_transaction(db):
     with pytest.raises(SplitRunError, match="successful"):
         create_split_preview(db, user_id="different-user", salary_transaction_id="salary-tx-1")
+
+
+
+def test_execute_posts_wallet_allocation_once_and_updates_balance(db):
+    plan = create_split_preview(db, user_id="user-1", salary_transaction_id="salary-tx-1")
+    db.add(LedgerAccount(
+        id="wallet-ledger", user_id="user-1", account_type="wallet",
+        reference_id="wallet-1", currency="NGN",
+    ))
+    db.commit()
+
+    executed = execute_internal_wallet_allocations(
+        db, user_id="user-1", run_id=plan.run.id
+    )
+    assert executed.status == "successful"
+    assert executed.allocated_kobo == 2_000
+    assert executed.remaining_kobo == 8_000
+
+    wallet_balance = db.scalar(select(func.coalesce(func.sum(LedgerEntry.amount_kobo), 0)).where(
+        LedgerEntry.account_id == "wallet-ledger", LedgerEntry.direction == "credit"
+    ))
+    assert wallet_balance == 2_000
+    allocation_count = db.scalar(select(func.count(LedgerTransaction.id)).where(
+        LedgerTransaction.transaction_type == "wallet_allocation"
+    ))
+    assert allocation_count == 1
+
+    repeated = execute_internal_wallet_allocations(
+        db, user_id="user-1", run_id=plan.run.id
+    )
+    assert repeated.id == executed.id
+    assert db.scalar(select(func.count(LedgerTransaction.id)).where(
+        LedgerTransaction.transaction_type == "wallet_allocation"
+    )) == 1
