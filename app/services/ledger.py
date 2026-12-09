@@ -23,6 +23,7 @@ def post_ledger_transaction(
     transaction_type: str,
     idempotency_key: str,
     entries: list[EntryInput],
+    commit: bool = True,
 ) -> LedgerTransaction:
     """Post an immutable, balanced double-entry transaction exactly once."""
     if not idempotency_key or len(idempotency_key) > 120:
@@ -89,6 +90,9 @@ def post_ledger_transaction(
         )
         for entry in entries
     ])
-    db.commit()
-    db.refresh(transaction)
+    if commit:
+        db.commit()
+        db.refresh(transaction)
+    else:
+        db.flush()
     return transaction
