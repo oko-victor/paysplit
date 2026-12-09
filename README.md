@@ -16,7 +16,10 @@ Backend foundation for the PaySplit assessment, following the supplied Project S
 - Financial eligibility endpoint that reports email-verification, KYC-approval and active salary-account blockers.
 - Paystack test-mode webhook signature verification and normalized, idempotent event intake. Events are stored for reconciliation and never move money or post ledger entries by themselves.
 - Balanced, idempotent double-entry ledger posting service.
-- Automated tests for money conversion, split calculations, ledger posting, resource APIs, ownership isolation, profile validation, salary-account masking, eligibility and webhook signature/idempotency.
+- Wallet ledger-account provisioning and ledger-derived wallet balances.
+- Internal wallet split execution with per-rule idempotency; beneficiary rules are recorded as pending external payout and are not sent to a bank.
+- Ledger-backed transaction history endpoint with pagination.
+- Automated tests for money conversion, split calculations, available-funds handling, internal wallet allocation idempotency, ledger posting, resource APIs, ownership isolation, profile validation, salary-account masking, eligibility and webhook signature/idempotency.
 - GitHub Actions workflow for running the test suite.
 
 ## Run locally
@@ -48,14 +51,16 @@ Provider choice and capability must be verified against the candidate's own sand
 
 ## Current status
 
-This is a backend foundation, not a complete or deployed product. SQLAlchemy models and a double-entry ledger posting service are present, but formal database migrations, ledger balance/read APIs, salary-account provisioning, verified provider-backed KYC, a complete payment adapter, webhook-to-payment reconciliation, split-run orchestration, scheduling, admin APIs, notifications, receipts/statements and deployment remain outstanding. The webhook endpoint only verifies a Paystack test-mode signature and records an idempotent event; it does not credit a salary balance, trigger a split or initiate a transfer. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
+This is a backend foundation, not a complete or deployed product. Wallet balances and transaction history are derived from the ledger. Split previews and internal wallet allocation ledger postings are implemented with per-rule idempotency. Beneficiary allocations remain pending external payout; no bank transfer is initiated. Formal database migrations, salary-account provisioning, verified provider-backed KYC, a complete payment adapter, webhook-to-payment reconciliation, automated scheduling, admin APIs, notifications, receipts/statements and deployment remain outstanding. The webhook endpoint only verifies a Paystack test-mode signature and records an idempotent event; it does not credit a salary balance or trigger a split. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
 
-### Split-run preview (no money movement)
+### Split runs and internal wallet allocations
 
 - `POST /split-runs/preview` accepts a previously reconciled `salary_transaction_id`.
 - The service requires a successful salary pay-in ledger transaction, an active salary account, and a matching NGN salary-collection ledger account.
-- Active rules are evaluated in priority and creation order using integer kobo and the original salary credit as the percentage base.
+- Active rules are evaluated in priority and creation order. Percentages use the original salary credit; fixed and percentage rules are checked against currently available funds.
 - Each rule outcome is persisted in `split_run_items`, including requested and available amounts and insufficient-funds skips.
 - Repeating the same preview for the same salary transaction returns the existing plan (idempotent).
 - `GET /split-runs/{run_id}` returns the saved preview.
-- These endpoints are deliberately preview-only: they do not debit wallets, initiate bank transfers, or claim that any allocation has been executed. Provider reconciliation and the execution/transfer layer are still outstanding.
+- `POST /split-runs/{run_id}/execute` posts internal wallet allocations as balanced ledger entries. Each rule has an idempotency key so a retry cannot credit a wallet twice.
+- Beneficiary allocations are marked `pending_external_transfer`; they are not sent to a bank until a verified provider payout adapter is configured.
+- Internal wallet allocations are ledger bookkeeping, not a claim that an external bank transfer occurred. The Paystack webhook intake still only records events pending reconciliation.
