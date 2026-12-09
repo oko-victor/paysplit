@@ -73,8 +73,9 @@ def execute_split_run(
         .order_by(SplitRunItem.priority, SplitRunItem.created_at)
     ).all()
     result = _serialize(run, items)
-    result["execution_status"] = "internal_wallets_only"
-    result["money_moved"] = any(item.status == "successful" for item in items)
+    result["execution_status"] = "internal_wallet_ledger_only"
+    result["ledger_posted"] = any(item.status == "successful" for item in items)
+    result["money_moved"] = False
     return result
 
 
