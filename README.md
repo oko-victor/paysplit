@@ -12,8 +12,11 @@ Backend foundation for the PaySplit assessment, following the supplied Project S
 - SQLAlchemy persistence foundation and relational models for profiles, wallets, beneficiaries, split rules, salary accounts, split runs and ledger records.
 - User-owned profile, wallet, beneficiary and split-rule APIs with ownership checks and validation.
 - Expected salary day profile setting (display-only; it does not trigger processing).
+- Read-only salary-account status endpoint with masked account number; it never fabricates or provisions account details.
+- Financial eligibility endpoint that reports email-verification, KYC-approval and active salary-account blockers.
+- Paystack test-mode webhook signature verification and normalized, idempotent event intake. Events are stored for reconciliation and never move money or post ledger entries by themselves.
 - Balanced, idempotent double-entry ledger posting service.
-- Automated tests for money conversion, split calculations, ledger posting, resource APIs, ownership isolation and profile validation.
+- Automated tests for money conversion, split calculations, ledger posting, resource APIs, ownership isolation, profile validation, salary-account masking, eligibility and webhook signature/idempotency.
 - GitHub Actions workflow for running the test suite.
 
 ## Run locally
@@ -31,7 +34,7 @@ Run tests with `pytest`. GitHub Actions runs the same test suite on pushes and p
 
 - Python and FastAPI for typed API development and generated OpenAPI.
 - SQLAlchemy and PostgreSQL for relational persistence and transaction boundaries.
-- A Nigerian payment-provider sandbox for test pay-ins, transfers and webhooks.
+- A Nigerian payment-provider sandbox for test pay-ins and webhooks. Paystack test-mode webhook intake is currently a narrow, verified event-recording layer; it is not a full payment adapter.
 - A Nigerian KYC provider sandbox for identity and liveness test flows.
 - Pytest for automated tests.
 
@@ -45,4 +48,4 @@ Provider choice and capability must be verified against the candidate's own sand
 
 ## Current status
 
-This is a backend foundation, not a complete or deployed product. SQLAlchemy models and a double-entry ledger posting service are present, but formal database migrations, ledger balance/read APIs, salary-account provisioning, verified provider-backed KYC and payment adapters, signed webhooks and reconciliation, split-run orchestration, scheduling, admin APIs, notifications, receipts/statements and deployment remain outstanding. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
+This is a backend foundation, not a complete or deployed product. SQLAlchemy models and a double-entry ledger posting service are present, but formal database migrations, ledger balance/read APIs, salary-account provisioning, verified provider-backed KYC, a complete payment adapter, webhook-to-payment reconciliation, split-run orchestration, scheduling, admin APIs, notifications, receipts/statements and deployment remain outstanding. The webhook endpoint only verifies a Paystack test-mode signature and records an idempotent event; it does not credit a salary balance, trigger a split or initiate a transfer. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
