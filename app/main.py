@@ -5,8 +5,6 @@ from app.api.resources import router as resources_router
 from app.api.payments import router as payments_router
 from app.api.split_runs import router as split_runs_router
 from app.core.config import settings
-from app.db import Base, engine
-from app import models  # noqa: F401 - registers SQLAlchemy models
 
 
 app = FastAPI(
@@ -19,12 +17,6 @@ app.include_router(auth_router)
 app.include_router(resources_router)
 app.include_router(payments_router)
 app.include_router(split_runs_router)
-
-
-@app.on_event("startup")
-def create_database_tables() -> None:
-    # Initial assessment bootstrap. Production deployments should use Alembic migrations.
-    Base.metadata.create_all(bind=engine)
 
 
 @app.get("/health", tags=["system"])
