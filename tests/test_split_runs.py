@@ -164,3 +164,32 @@ def test_preview_uses_remaining_salary_funds_but_original_salary_percentage(db):
     assert plan.run.remaining_kobo == 4_000
     assert plan.items[0].requested_kobo == 2_000
     assert plan.items[0].available_kobo == 6_000
+
+
+
+def test_execution_fails_when_all_previewed_allocations_are_no_longer_funded(db):
+    plan = create_split_preview(db, user_id="user-1", salary_transaction_id="salary-tx-1")
+    spend = LedgerTransaction(
+        id="late-spend", user_id="user-1", transaction_type="manual_withdrawal",
+        idempotency_key="late-spend-key", status="successful",
+    )
+    db.add(spend)
+    db.flush()
+    db.add_all([
+        LedgerEntry(
+            transaction_id=spend.id, account_id="salary-ledger", direction="debit",
+            amount_kobo=10_000, currency="NGN",
+        ),
+        LedgerEntry(
+            transaction_id=spend.id, account_id="clearing-ledger", direction="credit",
+            amount_kobo=10_000, currency="NGN",
+        ),
+    ])
+    db.commit()
+
+    executed = execute_internal_wallet_allocations(
+        db, user_id="user-1", run_id=plan.run.id
+    )
+    assert executed.status == "failed"
+    assert executed.allocated_kobo == 0
+    assert plan.items[0].status == "skipped_insufficient_funds"
