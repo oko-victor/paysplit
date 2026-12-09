@@ -369,6 +369,64 @@ def delete_split_rule(
 
 
 
+@router.get("/wallets/{wallet_id}/activity")
+def list_wallet_activity(
+    wallet_id: str,
+    limit: int = 50,
+    offset: int = 0,
+    profile: UserProfile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    """Return ledger entries affecting one of the authenticated user's wallets."""
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit must be 1-100 and offset cannot be negative")
+
+    wallet = db.scalar(select(Wallet).where(
+        Wallet.id == wallet_id, Wallet.user_id == profile.id
+    ))
+    if wallet is None:
+        raise HTTPException(status_code=404, detail="Wallet not found")
+
+    account = db.scalar(select(LedgerAccount).where(
+        LedgerAccount.user_id == profile.id,
+        LedgerAccount.account_type == "wallet",
+        LedgerAccount.reference_id == wallet.id,
+        LedgerAccount.currency == "NGN",
+    ))
+    if account is None:
+        return {"items": [], "limit": limit, "offset": offset}
+
+    rows = db.execute(
+        select(LedgerEntry, LedgerTransaction)
+        .join(LedgerTransaction, LedgerTransaction.id == LedgerEntry.transaction_id)
+        .where(
+            LedgerEntry.account_id == account.id,
+            LedgerEntry.currency == "NGN",
+            LedgerTransaction.user_id == profile.id,
+        )
+        .order_by(LedgerEntry.created_at.desc(), LedgerEntry.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    return {
+        "items": [
+            {
+                "transaction_id": transaction.id,
+                "type": transaction.transaction_type,
+                "status": transaction.status,
+                "direction": entry.direction,
+                "amount_kobo": entry.amount_kobo,
+                "currency": entry.currency,
+                "created_at": entry.created_at,
+            }
+            for entry, transaction in rows
+        ],
+        "limit": limit,
+        "offset": offset,
+    }
+
+
 @router.get("/transactions")
 def list_transactions(
     limit: int = 50,
