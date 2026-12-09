@@ -77,7 +77,11 @@ def calculate_split(salary_kobo: int, rules: list[SplitRule]) -> SplitResult:
                 raise ValueError(f"Rule {rule.id} percentage must be greater than 0 and at most 100")
             requested = percentage_of(salary_kobo, percentage)
 
-        if requested <= remaining:
+        available_before = remaining
+        if requested <= 0:
+            raise ValueError(f"Rule {rule.id} rounds to zero kobo")
+
+        if requested <= available_before:
             status = AllocationStatus.READY
             successful += 1
             remaining -= requested
@@ -90,7 +94,7 @@ def calculate_split(salary_kobo: int, rules: list[SplitRule]) -> SplitResult:
                 destination_type=rule.destination_type,
                 destination_id=rule.destination_id,
                 requested_kobo=requested,
-                available_kobo=remaining if status == AllocationStatus.READY else remaining,
+                available_kobo=available_before,
                 status=status,
                 priority=rule.priority,
             )
