@@ -47,9 +47,12 @@ def test_ready_requires_database_connection(health_client):
 
 
 def test_ready_returns_service_unavailable_when_database_fails(health_client):
+    class BrokenSession:
+        def execute(self, statement):
+            raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+
     def broken_db():
-        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
-        yield
+        yield BrokenSession()
 
     app.dependency_overrides[get_db] = broken_db
     response = health_client.get("/ready")
