@@ -26,7 +26,7 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
     """Post wallet allocations once. Beneficiary rules remain pending provider payout."""
     run = db.scalar(select(SplitRun).where(
         SplitRun.id == run_id, SplitRun.user_id == user_id
-    ))
+    ).with_for_update())
     if run is None:
         raise SplitExecutionError("Split run not found")
 
@@ -60,6 +60,9 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
     wallet_successes = 0
     skipped = 0
     external_pending = 0
+    # Only execute the amount approved by this preview. A later deposit into
+    # the same salary account must not enlarge this run's spending authority.
+    remaining_planned_allocation = max(int(run.allocated_kobo), 0)
 
     for item in items:
         if item.status == "skipped_insufficient_funds":
@@ -95,7 +98,10 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
             db.add(wallet_ledger)
             db.flush()
 
-        available = _account_balance(db, salary_ledger.id)
+        available = min(
+            max(_account_balance(db, salary_ledger.id), 0),
+            remaining_planned_allocation,
+        )
         if item.requested_kobo > available:
             item.available_kobo = max(available, 0)
             item.status = "skipped_insufficient_funds"
@@ -120,6 +126,7 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
         item.status = "successful"
         item.available_kobo = available
         wallet_successes += 1
+        remaining_planned_allocation -= item.requested_kobo
         db.flush()
 
     current_balance = max(_account_balance(db, salary_ledger.id), 0)
