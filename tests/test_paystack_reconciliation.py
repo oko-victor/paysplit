@@ -231,6 +231,22 @@ def test_verified_payout_and_later_reversal_are_both_ledgered(db, monkeypatch):
     ])
     db.flush()
     db.add_all([
+        LedgerEntry(
+            transaction_id="salary-source",
+            account_id="clearing-ledger",
+            direction="debit",
+            amount_kobo=10000,
+            currency="NGN",
+        ),
+        LedgerEntry(
+            transaction_id="salary-source",
+            account_id="salary-ledger",
+            direction="credit",
+            amount_kobo=10000,
+            currency="NGN",
+        ),
+    ])
+    db.add_all([
         SplitRunItem(
             id="item-1",
             split_run_id="run-1",
