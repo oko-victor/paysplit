@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import current_profile
 from app.core.config import settings
 from app.db import get_db
-from app.models import PaymentIntent, ProviderWebhookEvent, SalaryAccount, UserProfile
+from app.models import PaymentIntent, ProviderWebhookEvent, SalaryAccount, UserProfile, new_id
 from app.services.provider_webhooks import (
     WebhookVerificationError,
     normalize_paystack_event,
@@ -37,11 +37,12 @@ def create_payment_intent(
         raise HTTPException(status_code=409, detail="An active salary account is required")
 
     intent = PaymentIntent(
+        id=new_id(),
         user_id=profile.id,
+        reference=f"PSPLIT-{new_id()}",
         amount_kobo=payload.amount_kobo,
         currency=payload.currency.upper(),
     )
-    intent.reference = f"PSPLIT-{intent.id}"
     db.add(intent)
     db.commit()
     db.refresh(intent)

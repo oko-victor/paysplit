@@ -144,3 +144,23 @@ def test_paystack_webhook_is_idempotent_and_does_not_post_ledger(payment_client)
     assert len(events) == 1
     assert events[0].external_reference == "salary-ref-002"
     db.close()
+
+
+def test_payment_intent_reference_is_a_real_id_not_none(payment_client):
+    client, session_factory = payment_client
+    db = session_factory()
+    db.add(SalaryAccount(
+        id="sa-1", user_id="payment-user", provider="paystack",
+        provider_account_id="pa-1", bank_name="Test Bank",
+        account_number="0123456789", account_name="Test User", status="active",
+    ))
+    db.commit()
+    db.close()
+
+    response = client.post("/payment-intents", json={"amount_kobo": 5000000})
+    assert response.status_code == 201
+    reference = response.json()["reference"]
+    assert reference.startswith("PSPLIT-")
+    assert "None" not in reference
+    # The reference must match the stored intent's id prefix format.
+    assert len(reference) > len("PSPLIT-")
