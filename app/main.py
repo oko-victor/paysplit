@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -34,6 +35,15 @@ app = FastAPI(
     version="0.6.0",
     description="Backend API for salary allocation, wallets, beneficiaries and split execution.",
     lifespan=lifespan,
+)
+
+# The API is consumed by separate web and mobile clients, so cross-origin
+# browser requests must be allowed.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 app.include_router(auth_router)
