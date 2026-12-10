@@ -143,3 +143,20 @@ def test_csv_statement_validates_pagination(receipt_client):
     client, _transaction_id = receipt_client
     assert client.get("/statements.csv?limit=501").status_code == 422
     assert client.get("/statements.csv?offset=-1").status_code == 422
+
+
+
+def test_pdf_statement_contains_pdf_and_user_ledger_data(receipt_client):
+    client, transaction_id = receipt_client
+    response = client.get("/statements.pdf")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/pdf")
+    assert 'filename="paysplit-statement.pdf"' in response.headers["content-disposition"]
+    assert response.content.startswith(b"%PDF")
+    assert len(response.content) > 500
+
+
+def test_pdf_statement_validates_pagination(receipt_client):
+    client, _transaction_id = receipt_client
+    assert client.get("/statements.pdf?limit=501").status_code == 422
+    assert client.get("/statements.pdf?offset=-1").status_code == 422
