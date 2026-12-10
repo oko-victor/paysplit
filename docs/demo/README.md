@@ -1,5 +1,5 @@
-# PaySplit API Demo
+# PaySplit Demo
 
-The PaySplit API walkthrough video belongs in this folder.
+The PaySplit walkthrough video is available here:
 
-Upload the demo video here as `paysplit-api-demo.mp4`.
+- [`paysplit-demo.mp4`](./paysplit-demo.mp4)
