@@ -825,6 +825,47 @@
             "description": ""
           },
           "response": []
+        },
+        {
+          "name": "Approve User Kyc",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/{user_id}/kyc-approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                "{user_id}",
+                "kyc-approve"
+              ]
+            },
+            "description": "Approve the identity verification status of a user."
+          },
+          "response": []
+        },
+        {
+          "name": "Provision Salary Account",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/salary-accounts/provision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "salary-accounts",
+                "provision"
+              ]
+            },
+            "description": "Provision a salary account and its ledger accounts for a user.\n\nStands in for the provider-backed virtual account flow that is out of\nscope in this build. Idempotent: a user already has at most one."
+          },
+          "response": []
         }
       ]
     },

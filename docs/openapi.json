@@ -2307,6 +2307,121 @@
         }
       }
     },
+    "/admin/users/{user_id}/kyc-approve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Approve User Kyc",
+        "description": "Approve the identity verification status of a user.",
+        "operationId": "approve_user_kyc_admin_users__user_id__kyc_approve_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/salary-accounts/provision": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Provision Salary Account",
+        "description": "Provision a salary account and its ledger accounts for a user.\n\nStands in for the provider-backed virtual account flow that is out of\nscope in this build. Idempotent: a user already has at most one.",
+        "operationId": "provision_salary_account_admin_salary_accounts_provision_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionSalaryAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transactions/{transaction_id}/receipt": {
       "get": {
         "tags": [
@@ -3038,6 +3153,42 @@
         },
         "type": "object",
         "title": "ProfileUpdate"
+      },
+      "ProvisionSalaryAccountRequest": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "User Id"
+          },
+          "bank_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Bank Name"
+          },
+          "account_number": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 10,
+            "title": "Account Number"
+          },
+          "account_name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Account Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "bank_name",
+          "account_number",
+          "account_name"
+        ],
+        "title": "ProvisionSalaryAccountRequest"
       },
       "RegisterRequest": {
         "properties": {

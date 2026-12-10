@@ -388,3 +388,99 @@ def admin_list_split_runs(
         })
     _audit_admin(db, admin, "admin.split_runs_listed", "split_runs")
     return {"items": items, "limit": limit, "offset": offset}
+
+
+class ProvisionSalaryAccountRequest(BaseModel):
+    user_id: str = Field(min_length=1, max_length=36)
+    bank_name: str = Field(min_length=1, max_length=100)
+    account_number: str = Field(min_length=10, max_length=20)
+    account_name: str = Field(min_length=1, max_length=160)
+
+
+@router.post("/users/{user_id}/kyc-approve")
+def approve_user_kyc(
+    user_id: str,
+    admin: dict = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    """Approve the identity verification status of a user."""
+    profile = db.get(UserProfile, user_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    profile.kyc_status = "approved"
+    _audit_admin(db, admin, "admin.user_kyc_approved", "user_profile")
+    record_audit_event(
+        db,
+        user_id=profile.id,
+        action="profile.kyc_approved",
+        entity_type="profile",
+        entity_id=profile.id,
+        details={"approved_by": admin["email"]},
+    )
+    db.commit()
+    return {
+        "user_id": profile.id,
+        "email": profile.email,
+        "kyc_status": profile.kyc_status,
+    }
+
+
+@router.post("/salary-accounts/provision", status_code=201)
+def provision_salary_account(
+    payload: ProvisionSalaryAccountRequest,
+    admin: dict = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    """Provision a salary account and its ledger accounts for a user.
+
+    Stands in for the provider-backed virtual account flow that is out of
+    scope in this build. Idempotent: a user already has at most one.
+    """
+    profile = db.get(UserProfile, payload.user_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    existing = db.scalar(select(SalaryAccount).where(SalaryAccount.user_id == payload.user_id))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="User already has a salary account")
+
+    from app.models import LedgerAccount, new_id
+
+    salary = SalaryAccount(
+        user_id=payload.user_id,
+        provider="paystack",
+        provider_account_id=f"psplit-{new_id()}",
+        bank_name=payload.bank_name,
+        account_number=payload.account_number,
+        account_name=payload.account_name,
+        status="active",
+    )
+    db.add(salary)
+    db.flush()
+    db.add(LedgerAccount(
+        user_id=payload.user_id,
+        account_type="salary_collection",
+        reference_id=salary.id,
+        currency="NGN",
+    ))
+    clearing = db.scalar(select(LedgerAccount).where(
+        LedgerAccount.user_id == payload.user_id,
+        LedgerAccount.account_type == "provider_clearing",
+    ))
+    if clearing is None:
+        db.add(LedgerAccount(
+            user_id=payload.user_id,
+            account_type="provider_clearing",
+            reference_id="paystack",
+            currency="NGN",
+        ))
+    _audit_admin(db, admin, "admin.salary_account_provisioned", "salary_account")
+    db.commit()
+    return {
+        "user_id": payload.user_id,
+        "status": salary.status,
+        "provider": salary.provider,
+        "bank_name": salary.bank_name,
+        "account_number": _masked(salary.account_number),
+        "account_name": salary.account_name,
+        "currency": "NGN",
+    }

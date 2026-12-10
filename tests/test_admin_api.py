@@ -159,3 +159,60 @@ def test_admin_list_pagination_is_validated(admin_client):
     headers = _login(client)
     response = client.get("/admin/users?limit=500", headers=headers)
     assert response.status_code == 422
+
+
+def test_admin_can_approve_kyc_and_provision_salary_account(admin_client):
+    client, session_factory = admin_client
+    headers = _login(client)
+
+    db = session_factory()
+    db.add(UserProfile(
+        id="fresh-user", email="fresh@example.com", first_name="Fresh",
+        last_name="User", email_verified=True, kyc_status="not_started",
+    ))
+    db.commit()
+    db.close()
+
+    kyc = client.post(
+        "/admin/users/admin-test-user/kyc-approve",
+        json={"user_id": "ignored"},
+        headers=headers,
+    )
+    assert kyc.status_code == 200
+    assert kyc.json()["kyc_status"] == "approved"
+
+    provision = client.post(
+        "/admin/salary-accounts/provision",
+        json={
+            "user_id": "fresh-user",
+            "bank_name": "Test Bank",
+            "account_number": "0123456789",
+            "account_name": "Test Customer",
+        },
+        headers=headers,
+    )
+    assert provision.status_code == 201
+    assert provision.json()["status"] == "active"
+    assert provision.json()["account_number"].startswith("*")
+    assert not provision.json()["account_number"].startswith("0123456789")
+
+    # A second provision is refused: one salary account per user.
+    again = client.post(
+        "/admin/salary-accounts/provision",
+        json={
+            "user_id": "admin-test-user",
+            "bank_name": "Test Bank",
+            "account_number": "0123456789",
+            "account_name": "Test Customer",
+        },
+        headers=headers,
+    )
+    assert again.status_code == 409
+
+
+def test_admin_write_actions_require_admin_token(admin_client):
+    client, session_factory = admin_client
+    assert client.post(
+        "/admin/users/admin-test-user/kyc-approve", json={}
+    ).status_code == 401
+    assert client.post("/admin/salary-accounts/provision", json={}).status_code == 401
