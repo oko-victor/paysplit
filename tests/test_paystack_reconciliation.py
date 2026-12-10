@@ -164,6 +164,12 @@ def test_reconciling_the_same_event_again_does_not_duplicate_credit(db, monkeypa
 def test_unknown_customer_mapping_is_retried_without_ledger_credit(db, monkeypatch):
     import app.services.paystack_reconciliation as reconciliation
 
+    event = db.get(ProviderWebhookEvent, "event-1")
+    event.normalized_data = {
+        **event.normalized_data,
+        "customer_code": "CUS_unknown",
+    }
+    db.commit()
     monkeypatch.setattr(
         reconciliation.paystack,
         "verify_transaction",
