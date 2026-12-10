@@ -57,7 +57,7 @@ Build with `docker build -t paysplit-api .`, provide `DATABASE_URL` and a strong
 
 Database schema changes are managed with Alembic. After changing SQLAlchemy models, create a new revision with `alembic revision --autogenerate -m "describe schema change"`, review the generated migration, and apply it with `alembic upgrade head`. Do not edit an already-applied revision.
 
-Migrations `0006_encrypt_bank_details`, `0007_bigint_money_amounts` and `0008_worker_retry_schedule` are forward-only: rolling them back requires restoring a database backup and the matching field-encryption key. Migration `0006` stops if existing encrypted values cannot be authenticated with the configured key; restore the original key before retrying.
+Migrations `0006_encrypt_bank_details`, `0007_bigint_money_amounts`, `0008_worker_retry_schedule` and `0009_worker_queue_indexes` are forward-only; restore a database backup to roll them back. Migration `0006` stops if existing encrypted values cannot be authenticated with the configured key; restore the original key before retrying.
 
 Run tests with `pytest`. GitHub Actions runs the same test suite on pushes and pull requests.
 

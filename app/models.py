@@ -129,6 +129,11 @@ class LedgerTransaction(Base):
     idempotency_key: Mapped[str] = mapped_column(String(120), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
+    __table_args__ = (
+        Index("ix_ledger_transactions_type_status_created", "transaction_type", "status", "created_at"),
+        Index("ix_ledger_transactions_user_created", "user_id", "created_at"),
+    )
+
 
 class LedgerEntry(Base):
     __tablename__ = "ledger_entries"
@@ -160,6 +165,8 @@ class SplitRun(Base):
     status: Mapped[str] = mapped_column(String(24), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
+    __table_args__ = (Index("ix_split_runs_status_created", "status", "created_at"),)
+
 
 class ProviderWebhookEvent(Base):
     __tablename__ = "provider_webhook_events"
@@ -184,6 +191,13 @@ class ProviderWebhookEvent(Base):
     __table_args__ = (
         UniqueConstraint("provider", "event_key", name="uq_provider_webhook_event"),
         CheckConstraint("amount_kobo IS NULL OR amount_kobo > 0"),
+        Index(
+            "ix_provider_events_work_queue",
+            "provider",
+            "processing_status",
+            "next_attempt_at",
+            "received_at",
+        ),
     )
 
 
@@ -233,7 +247,10 @@ class BeneficiaryPayout(Base):
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
 
-    __table_args__ = (CheckConstraint("amount_kobo > 0"),)
+    __table_args__ = (
+        CheckConstraint("amount_kobo > 0"),
+        Index("ix_beneficiary_payouts_work_queue", "status", "next_attempt_at", "created_at"),
+    )
 
 
 class AuditLog(Base):
