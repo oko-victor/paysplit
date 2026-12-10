@@ -7,11 +7,17 @@ from app.db import Base
 from app.models import (
     LedgerAccount,
     LedgerEntry,
+    Beneficiary,
+    BeneficiaryPayout,
     LedgerTransaction,
     ProviderWebhookEvent,
     SalaryAccount,
+    SplitRun,
+    SplitRunItem,
     UserProfile,
 )
+from app.services.ledger import EntryInput, post_ledger_transaction
+from app.services.paystack_payouts import process_beneficiary_payout
 from app.services.paystack_reconciliation import reconcile_paystack_event
 
 
@@ -182,3 +188,117 @@ def test_unknown_customer_mapping_is_retried_without_ledger_credit(db, monkeypat
     event = db.get(ProviderWebhookEvent, "event-1")
     assert event.processing_status == "awaiting_account_mapping"
     assert db.scalar(select(func.count(LedgerTransaction.id))) == 0
+
+
+
+def test_verified_payout_and_later_reversal_are_both_ledgered(db, monkeypatch):
+    import app.services.paystack_payouts as payouts
+
+    db.add_all([
+        LedgerAccount(
+            id="holding-1",
+            user_id="user-1",
+            account_type="beneficiary_payout_holding",
+            reference_id="item-1",
+            currency="NGN",
+        ),
+        Beneficiary(
+            id="beneficiary-1",
+            user_id="user-1",
+            name="Test Beneficiary",
+            category="family",
+            bank_code="000",
+            account_number="0123456789",
+            account_name="Test Beneficiary",
+        ),
+        LedgerTransaction(
+            id="salary-source",
+            user_id="user-1",
+            transaction_type="salary_payin",
+            idempotency_key="salary-source-key",
+            status="successful",
+        ),
+        SplitRun(
+            id="run-1",
+            user_id="user-1",
+            salary_transaction_id="salary-source",
+            idempotency_key="run-key",
+            salary_amount_kobo=10000,
+            allocated_kobo=10000,
+            remaining_kobo=0,
+            status="pending_external_transfer",
+        ),
+    ])
+    db.flush()
+    db.add_all([
+        SplitRunItem(
+            id="item-1",
+            split_run_id="run-1",
+            rule_id="rule-1",
+            destination_type="beneficiary",
+            destination_id="beneficiary-1",
+            priority=1,
+            requested_kobo=10000,
+            available_kobo=10000,
+            status="payout_initiated",
+        ),
+        BeneficiaryPayout(
+            id="payout-1",
+            user_id="user-1",
+            split_run_item_id="item-1",
+            beneficiary_id="beneficiary-1",
+            amount_kobo=10000,
+            provider_reference="paysplit-item-1",
+            provider_recipient_code="RCP_test_1",
+            status="transfer_initiated",
+        ),
+    ])
+    db.flush()
+    post_ledger_transaction(
+        db,
+        user_id="user-1",
+        transaction_type="beneficiary_payout_reserved",
+        idempotency_key="reserve-payout-1",
+        external_reference="paysplit-item-1:reserve",
+        entries=[
+            EntryInput("salary-ledger", "debit", 10000),
+            EntryInput("holding-1", "credit", 10000),
+        ],
+    )
+
+    transfer = {
+        "domain": "test",
+        "reference": "paysplit-item-1",
+        "currency": "NGN",
+        "amount": 10000,
+        "recipient": "RCP_test_1",
+        "status": "success",
+    }
+    monkeypatch.setattr(payouts.paystack, "verify_transfer", lambda reference: dict(transfer))
+
+    assert process_beneficiary_payout(db, "payout-1", force_verify=True) == "successful"
+    assert db.get(BeneficiaryPayout, "payout-1").status == "successful"
+
+    transfer["status"] = "reversed"
+    assert process_beneficiary_payout(db, "payout-1", force_verify=True) == "reversed"
+
+    payout = db.get(BeneficiaryPayout, "payout-1")
+    item = db.get(SplitRunItem, "item-1")
+    assert payout.status == "reversed"
+    assert item.status == "payout_reversed"
+
+    salary_balance = db.scalar(
+        select(func.coalesce(func.sum(
+            LedgerEntry.amount_kobo * 1
+        ), 0)).where(
+            LedgerEntry.account_id == "salary-ledger",
+            LedgerEntry.direction == "credit",
+        )
+    ) or 0
+    salary_debits = db.scalar(select(func.coalesce(func.sum(
+        LedgerEntry.amount_kobo
+    ), 0)).where(
+        LedgerEntry.account_id == "salary-ledger",
+        LedgerEntry.direction == "debit",
+    )) or 0
+    assert salary_balance - salary_debits == 10000
