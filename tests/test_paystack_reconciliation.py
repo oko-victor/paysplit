@@ -87,7 +87,7 @@ def db():
 
 def verified_transaction(**overrides):
     result = {
-        "id": 12345,
+        "id": "provider-tx-1",
         "status": "success",
         "domain": "test",
         "reference": "salary-ref-1",
