@@ -133,10 +133,10 @@ def test_paystack_webhook_is_idempotent_and_does_not_post_ledger(payment_client)
     first = client.post("/webhooks/paystack", content=body, headers=headers)
     second = client.post("/webhooks/paystack", content=body, headers=headers)
 
-    assert first.status_code == 202
+    assert first.status_code == 200
     assert first.json()["duplicate"] is False
     assert first.json()["processing_status"] == "awaiting_reconciliation"
-    assert second.status_code == 202
+    assert second.status_code == 200
     assert second.json()["duplicate"] is True
 
     db = session_factory()

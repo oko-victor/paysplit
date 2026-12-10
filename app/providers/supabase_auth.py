@@ -28,13 +28,18 @@ class SupabaseAuthProvider:
         if token:
             headers["Authorization"] = f"Bearer {token}"
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.request(
-                method,
-                f"{base_url}/auth/v1/{path}",
-                headers=headers,
-                json=body,
-            )
+        try:
+            async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+                response = await client.request(
+                    method,
+                    f"{base_url}/auth/v1/{path}",
+                    headers=headers,
+                    json=body,
+                )
+        except httpx.TimeoutException as error:
+            raise AuthProviderError(504, "Authentication provider timed out") from error
+        except httpx.HTTPError as error:
+            raise AuthProviderError(502, "Authentication provider could not be reached") from error
 
         try:
             payload = response.json() if response.content else {}
@@ -43,8 +48,9 @@ class SupabaseAuthProvider:
 
         if response.is_error:
             # Avoid forwarding arbitrary provider payloads that may contain PII.
-            message = payload.get("msg") or payload.get("message") or "Authentication request failed"
-            raise AuthProviderError(response.status_code, str(message)[:180])
+            raise AuthProviderError(response.status_code, "Authentication request failed")
+        if not isinstance(payload, dict):
+            raise AuthProviderError(502, "Authentication provider returned an invalid response")
         return payload
 
     async def sign_up(self, email: str, password: str, first_name: str, last_name: str):

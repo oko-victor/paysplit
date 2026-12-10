@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Literal
 
@@ -57,8 +57,12 @@ def calculate_split(
     A rule either receives its full requested amount or is skipped. The engine
     never partially fulfils a rule and never allocates more than available funds.
     """
-    if salary_kobo <= 0:
-        raise ValueError("Salary must be greater than zero")
+    if (
+        isinstance(salary_kobo, bool)
+        or not isinstance(salary_kobo, int)
+        or salary_kobo <= 0
+    ):
+        raise ValueError("Salary must be a positive integer number of kobo")
 
     initial_available = salary_kobo if available_kobo is None else available_kobo
     if (
@@ -69,24 +73,46 @@ def calculate_split(
     ):
         raise ValueError("Available funds must be between zero and the original salary amount")
 
+    for rule in rules:
+        if (
+            isinstance(rule.priority, bool)
+            or not isinstance(rule.priority, int)
+            or not 1 <= rule.priority <= 10
+        ):
+            raise ValueError(f"Rule {rule.id} priority must be between 1 and 10")
+        if rule.destination_type not in {"wallet", "beneficiary"}:
+            raise ValueError(f"Rule {rule.id} has an invalid destination type")
+
     ordered = sorted(rules, key=lambda rule: (rule.priority, rule.created_order))
     remaining = initial_available
     allocations: list[Allocation] = []
     successful = 0
 
     for rule in ordered:
-        if not 1 <= rule.priority <= 10:
-            raise ValueError(f"Rule {rule.id} priority must be between 1 and 10")
-
         if rule.method == "fixed":
-            if isinstance(rule.value, bool) or int(rule.value) != rule.value or int(rule.value) <= 0:
+            try:
+                fixed_amount = int(rule.value)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError(
+                    f"Rule {rule.id} fixed amount must be positive integer kobo"
+                ) from error
+            if (
+                isinstance(rule.value, bool)
+                or fixed_amount != rule.value
+                or fixed_amount <= 0
+            ):
                 raise ValueError(f"Rule {rule.id} fixed amount must be positive integer kobo")
-            requested = int(rule.value)
-        else:
-            percentage = Decimal(str(rule.value))
+            requested = fixed_amount
+        elif rule.method == "percentage":
+            try:
+                percentage = Decimal(str(rule.value))
+            except (InvalidOperation, TypeError, ValueError) as error:
+                raise ValueError(f"Rule {rule.id} has an invalid percentage") from error
             if not percentage.is_finite() or percentage <= 0 or percentage > 100:
                 raise ValueError(f"Rule {rule.id} percentage must be greater than 0 and at most 100")
             requested = percentage_of(salary_kobo, percentage)
+        else:
+            raise ValueError(f"Rule {rule.id} has an invalid method")
 
         available_before = remaining
         if requested <= 0:

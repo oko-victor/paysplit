@@ -1,0 +1,72 @@
+services:
+  - type: web
+    name: paysplit-api
+    runtime: docker
+    region: frankfurt
+    plan: 0.5c-512mb
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    preDeployCommand: alembic upgrade head
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: paysplit-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_WEBHOOK_SIGNING_SECRETS
+        sync: false
+
+  - type: worker
+    name: paysplit-salary-worker
+    runtime: docker
+    region: frankfurt
+    plan: 0.5c-512mb
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: sh -c "python -m app.jobs.wait_for_schema && python -m app.jobs.process_salary_splits"
+    maxShutdownDelaySeconds: 120
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: paysplit-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYSTACK_SECRET_KEY
+        fromService:
+          type: web
+          name: paysplit-api
+          envVarKey: PAYSTACK_SECRET_KEY
+      - key: FIELD_ENCRYPTION_KEY
+        fromService:
+          type: web
+          name: paysplit-api
+          envVarKey: FIELD_ENCRYPTION_KEY
+
+databases:
+  - name: paysplit-db
+    region: frankfurt
+    plan: 0.5c-1g
+    postgresMajorVersion: "16"

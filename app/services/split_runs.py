@@ -96,6 +96,8 @@ def create_split_preview(db: Session, *, user_id: str, salary_transaction_id: st
             SplitRuleRecord.is_active.is_(True),
         ).order_by(SplitRuleRecord.priority, SplitRuleRecord.created_at)
     ).all()
+    if not records:
+        raise SplitRunError("At least one active split rule is required")
 
     rules = []
     for order, record in enumerate(records):
@@ -104,7 +106,7 @@ def create_split_preview(db: Session, *, user_id: str, salary_transaction_id: st
             select(destination_model).where(
                 destination_model.id == record.destination_id,
                 destination_model.user_id == user_id,
-            )
+            ).with_for_update()
         )
         if destination is None:
             raise SplitRunError(f"Rule {record.id} has a missing destination")
@@ -120,9 +122,12 @@ def create_split_preview(db: Session, *, user_id: str, salary_transaction_id: st
             created_order=order,
         ))
 
-    result = calculate_split(
-        int(salary_credit), rules, available_kobo=available_for_this_salary
-    )
+    try:
+        result = calculate_split(
+            int(salary_credit), rules, available_kobo=available_for_this_salary
+        )
+    except ValueError as error:
+        raise SplitRunError(f"Split rules could not be evaluated: {error}") from error
     run = SplitRun(
         user_id=user_id,
         salary_transaction_id=source.id,

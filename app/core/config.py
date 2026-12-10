@@ -11,15 +11,13 @@ class Settings(BaseSettings):
     admin_email: str | None = None
     admin_password: str | None = None
     admin_token_minutes: int = 30
+    cors_allowed_origins: str = ""
+    field_encryption_key: str | None = None
     paystack_secret_key: str | None = None
     paystack_base_url: str = "https://api.paystack.co"
-    dojah_app_id: str | None = None
-    dojah_secret_key: str | None = None
-    dojah_base_url: str = "https://sandbox.dojah.io"
+    paystack_webhook_signing_secrets: str | None = None
     supabase_url: str | None = None
     supabase_anon_key: str | None = None
-    supabase_service_role_key: str | None = None
-    resend_api_key: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

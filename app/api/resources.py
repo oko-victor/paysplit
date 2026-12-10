@@ -2,14 +2,17 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import current_profile
 from app.db import get_db
-from app.models import AuditLog, Beneficiary, LedgerAccount, LedgerEntry, LedgerTransaction, SplitRuleRecord, UserProfile, Wallet
+from app.models import (
+    AuditLog, Beneficiary, BeneficiaryPayout, LedgerAccount, LedgerEntry,
+    LedgerTransaction, SplitRuleRecord, SplitRun, SplitRunItem, UserProfile, Wallet,
+)
 from app.services.audit import record_audit_event
 
 router = APIRouter(tags=["user resources"])
@@ -32,6 +35,13 @@ class WalletUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=1000)
     target_amount_kobo: int | None = Field(default=None, gt=0)
 
+    @model_validator(mode="after")
+    def required_fields_cannot_be_null(self):
+        for field_name in {"name", "category"}.intersection(self.model_fields_set):
+            if getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
+
 
 class BeneficiaryCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -49,6 +59,14 @@ class BeneficiaryUpdate(BaseModel):
     account_number: str | None = Field(default=None, min_length=10, max_length=20, pattern=r"^[0-9]+$")
     account_name: str | None = Field(default=None, max_length=160)
     narration: str | None = Field(default=None, max_length=160)
+
+    @model_validator(mode="after")
+    def required_fields_cannot_be_null(self):
+        required_fields = {"name", "category", "bank_code", "account_number"}
+        for field_name in required_fields.intersection(self.model_fields_set):
+            if getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
 
 
 class SplitRuleCreate(BaseModel):
@@ -209,9 +227,11 @@ def delete_wallet(
     wallet_id: str, profile: UserProfile = Depends(current_profile),
     db: Session = Depends(get_db),
 ):
+    """Delete an unused wallet; financial history keeps its destination record immutable."""
     item = db.scalar(select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == profile.id))
     if item is None:
         raise HTTPException(status_code=404, detail="Wallet not found")
+    db.scalar(select(Wallet).where(Wallet.id == item.id).with_for_update())
     rule = db.scalar(select(SplitRuleRecord).where(
         SplitRuleRecord.user_id == profile.id,
         SplitRuleRecord.destination_type == "wallet",
@@ -219,6 +239,27 @@ def delete_wallet(
     ))
     if rule:
         raise HTTPException(status_code=409, detail="Delete the wallet's split rule before deleting this wallet")
+    has_split_history = db.scalar(select(SplitRunItem.id).where(
+        SplitRunItem.destination_type == "wallet",
+        SplitRunItem.destination_id == item.id,
+    ).join(SplitRun, SplitRun.id == SplitRunItem.split_run_id).where(
+        SplitRun.user_id == profile.id,
+    ).limit(1))
+    account = db.scalar(select(LedgerAccount).where(
+        LedgerAccount.user_id == profile.id,
+        LedgerAccount.account_type == "wallet",
+        LedgerAccount.reference_id == item.id,
+    ))
+    has_ledger_history = account is not None and db.scalar(select(LedgerEntry.id).where(
+        LedgerEntry.account_id == account.id,
+    ).limit(1)) is not None
+    if has_split_history or has_ledger_history:
+        raise HTTPException(
+            status_code=409,
+            detail="Wallets referenced by split runs or ledger entries cannot be deleted; remove its split rule to stop future allocations.",
+        )
+    if account is not None:
+        db.delete(account)
     record_audit_event(db, user_id=profile.id, action="wallet.deleted", entity_type="wallet", entity_id=item.id)
     db.delete(item)
     db.commit()
@@ -255,7 +296,21 @@ def update_beneficiary(
     ))
     if item is None:
         raise HTTPException(status_code=404, detail="Beneficiary not found")
+    db.scalar(select(Beneficiary).where(Beneficiary.id == item.id).with_for_update())
     changes = payload.model_dump(exclude_unset=True)
+    payout_in_progress = db.scalar(select(BeneficiaryPayout.id).where(
+        BeneficiaryPayout.user_id == profile.id,
+        BeneficiaryPayout.beneficiary_id == item.id,
+        BeneficiaryPayout.status.in_(["pending", "transfer_initiated"]),
+    ))
+    bank_fields = {"bank_code", "account_number", "account_name"}
+    if payout_in_progress and bank_fields.intersection(changes):
+        raise HTTPException(
+            status_code=409,
+            detail="Bank details cannot change while a payout is processing",
+        )
+    if bank_fields.intersection(changes):
+        item.paystack_recipient_code = None
     for key, value in changes.items():
         setattr(item, key, value)
     record_audit_event(db, user_id=profile.id, action="beneficiary.updated", entity_type="beneficiary", entity_id=item.id, details={"changed_fields": sorted(changes)})
@@ -269,11 +324,20 @@ def delete_beneficiary(
     beneficiary_id: str, profile: UserProfile = Depends(current_profile),
     db: Session = Depends(get_db),
 ):
+    """Delete an unused beneficiary; saved split and payout history is retained."""
     item = db.scalar(select(Beneficiary).where(
         Beneficiary.id == beneficiary_id, Beneficiary.user_id == profile.id
     ))
     if item is None:
         raise HTTPException(status_code=404, detail="Beneficiary not found")
+    db.scalar(select(Beneficiary).where(Beneficiary.id == item.id).with_for_update())
+    payout_in_progress = db.scalar(select(BeneficiaryPayout.id).where(
+        BeneficiaryPayout.user_id == profile.id,
+        BeneficiaryPayout.beneficiary_id == item.id,
+        BeneficiaryPayout.status.in_(["pending", "transfer_initiated"]),
+    ))
+    if payout_in_progress:
+        raise HTTPException(status_code=409, detail="Beneficiary has a payout in progress")
     rule = db.scalar(select(SplitRuleRecord).where(
         SplitRuleRecord.user_id == profile.id,
         SplitRuleRecord.destination_type == "beneficiary",
@@ -281,6 +345,21 @@ def delete_beneficiary(
     ))
     if rule:
         raise HTTPException(status_code=409, detail="Delete the beneficiary's split rule before deleting this beneficiary")
+    has_split_history = db.scalar(select(SplitRunItem.id).where(
+        SplitRunItem.destination_type == "beneficiary",
+        SplitRunItem.destination_id == item.id,
+    ).join(SplitRun, SplitRun.id == SplitRunItem.split_run_id).where(
+        SplitRun.user_id == profile.id,
+    ).limit(1))
+    has_payout_history = db.scalar(select(BeneficiaryPayout.id).where(
+        BeneficiaryPayout.user_id == profile.id,
+        BeneficiaryPayout.beneficiary_id == item.id,
+    ).limit(1))
+    if has_split_history or has_payout_history:
+        raise HTTPException(
+            status_code=409,
+            detail="Beneficiaries referenced by split runs or payouts cannot be deleted; remove its split rule to stop future transfers.",
+        )
     record_audit_event(db, user_id=profile.id, action="beneficiary.deleted", entity_type="beneficiary", entity_id=item.id)
     db.delete(item)
     db.commit()
@@ -295,6 +374,8 @@ def _validate_destination(db: Session, profile_id: str, kind: str, destination_i
 
 
 def _validate_rule_values(method: str, fixed_amount_kobo: int | None, percentage: Decimal | None):
+    if method not in {"fixed", "percentage"}:
+        raise HTTPException(status_code=422, detail="A valid split rule method is required")
     if method == "fixed" and (fixed_amount_kobo is None or fixed_amount_kobo <= 0 or percentage is not None):
         raise HTTPException(status_code=422, detail="Fixed rules require a positive fixed_amount_kobo only")
     if method == "percentage" and (percentage is None or percentage <= 0 or percentage > 100 or fixed_amount_kobo is not None):

@@ -2,11 +2,19 @@
 
 ## Decision status
 
-No payment provider is selected yet. PaySplit must not treat a temporary payment instruction as a dedicated salary account, and must not treat a test-mode feature description as proof that the complete flow is testable.
+Paystack is selected for this implementation's test-mode adapter. The project account owner confirmed the sandbox can exercise reusable salary accounts, inbound payments, transaction lookup, signed webhooks, and outbound transfers. PaySplit still refuses live Paystack credentials. Account-owner confirmation does not establish that PaySplit is production-approved or authorized to process customer funds.
+
+## Paystack status
+
+The project account owner confirmed these Paystack test-mode capabilities: reusable salary accounts, inbound payment simulation, transaction lookup, signed webhooks, and outbound transfer simulation. The API and worker use Paystack's test-key-only integration. Set `PAYSTACK_SECRET_KEY` and `PAYSTACK_WEBHOOK_SIGNING_SECRETS` in a secret manager; do not put them in source control or chat.
+
+## KYC status
+
+Dojah sandbox access and synthetic BVN/NIN fixtures are **not confirmed**. The backend does not call Dojah and has no self-service KYC approval flow. Until an authorized account owner confirms a sandbox with provider-issued synthetic fixtures, KYC approval remains an externally managed `kyc_status` value. Do not submit real identity data or invent a KYC approval API for testing.
 
 ## Required provider capabilities
 
-Before implementing a provider-specific adapter, obtain written confirmation from the provider or the assessment's authorized project sponsor that the approved sandbox account can:
+Before adding any new provider-specific adapter, obtain written confirmation from the provider or the assessment's authorized project sponsor that the approved sandbox account can:
 
 1. Create a reusable, customer-linked NGN virtual account for each eligible PaySplit user.
 2. Receive a simulated inbound bank transfer into that account in test mode.
@@ -34,16 +42,14 @@ Before implementing a provider-specific adapter, obtain written confirmation fro
 - Documentation describes static accounts as permanent/reusable and suitable for customer wallet funding.
 - Flutterwave support documentation currently lists virtual-account funding as unavailable in test mode. Written confirmation of a supported sandbox simulation is required before selecting it.
 
-## Approval gate
+## Remaining qualification gate
 
-Do not add provider-specific account provisioning, webhook trust, or payout execution until the capability list above is confirmed. Do not use live credentials, real money, real BVN/NIN, selfies, or real bank-account details for assessment testing.
+Paystack capabilities listed above are confirmed for test mode only. Provider-backed KYC and production use remain unqualified. Do not enable live credentials, real money, real BVN/NIN, selfies, or real bank-account details for assessment testing.
 
 ## Information needed from the authorized account owner
 
 The backend implementation only needs:
-- Provider name and confirmation of the enabled sandbox products.
-- Sandbox API base URL and confirmation that separate test credentials exist.
-- Webhook signing/verification method and test event names.
-- Confirmation that static virtual accounts and outbound transfers can both be exercised in test mode.
+- For Dojah KYC work: confirmation that the account owner has access to the test account, that Dojah-issued synthetic fixtures are available, and that sending those test identifiers to the sandbox is approved.
+- For deployment: connect the authorized Render account, then enter Paystack test keys, webhook signing secrets, Supabase settings, and admin credentials directly in Render's secret manager.
 
 Credentials must be entered directly into an approved secret manager or deployment environment by an authorized adult account owner. Never place secret keys in source control, issues, screenshots, or chat.

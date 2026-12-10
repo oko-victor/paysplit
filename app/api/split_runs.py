@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,7 +12,40 @@ from app.services.split_execution import SplitExecutionError, execute_internal_w
 router = APIRouter(prefix="/split-runs", tags=["split runs"])
 
 
+class SplitRunPreviewRequest(BaseModel):
+    salary_transaction_id: str = Field(min_length=1, max_length=36)
+
+
+class SplitRunItemResponse(BaseModel):
+    rule_id: str
+    destination_type: str
+    destination_id: str
+    priority: int
+    requested_kobo: int
+    available_kobo: int
+    status: str
+
+
+class SplitRunResponse(BaseModel):
+    id: str
+    salary_transaction_id: str
+    salary_amount_kobo: int
+    allocated_kobo: int
+    remaining_kobo: int
+    status: str
+    execution_status: str
+    provider_mode: str
+    ledger_posted: bool
+    money_moved: bool
+    items: list[SplitRunItemResponse]
+
+
 def _serialize(run: SplitRun, items: list[SplitRunItem]) -> dict:
+    is_preview = run.status == "planned"
+    ledger_posted = any(item.status in {
+        "successful", "payout_queued", "payout_initiated",
+        "payout_successful", "payout_failed", "payout_reversed",
+    } for item in items)
     return {
         "id": run.id,
         "salary_transaction_id": run.salary_transaction_id,
@@ -19,7 +53,11 @@ def _serialize(run: SplitRun, items: list[SplitRunItem]) -> dict:
         "allocated_kobo": run.allocated_kobo,
         "remaining_kobo": run.remaining_kobo,
         "status": run.status,
-        "execution_status": "preview_only",
+        "execution_status": (
+            "planned_for_automatic_processing" if is_preview else "test_mode_execution"
+        ),
+        "provider_mode": "test",
+        "ledger_posted": ledger_posted,
         "money_moved": False,
         "items": [
             {
@@ -36,27 +74,27 @@ def _serialize(run: SplitRun, items: list[SplitRunItem]) -> dict:
     }
 
 
-@router.post("/preview", status_code=201)
+@router.post("/preview", status_code=201, response_model=SplitRunResponse)
 def preview_split(
-    payload: dict,
+    payload: SplitRunPreviewRequest,
     profile: UserProfile = Depends(current_profile),
     db: Session = Depends(get_db),
 ):
+    """Persist the salary plan; the worker will execute eligible plans automatically."""
     if not profile.email_verified or profile.kyc_status != "approved":
         raise HTTPException(status_code=403, detail="Verified email and approved KYC are required")
-    salary_transaction_id = payload.get("salary_transaction_id")
-    if not isinstance(salary_transaction_id, str) or not salary_transaction_id:
-        raise HTTPException(status_code=422, detail="salary_transaction_id is required")
     try:
         plan = create_split_preview(
-            db, user_id=profile.id, salary_transaction_id=salary_transaction_id
+            db,
+            user_id=profile.id,
+            salary_transaction_id=payload.salary_transaction_id,
         )
     except SplitRunError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return _serialize(plan.run, list(plan.items))
 
 
-@router.post("/{run_id}/execute")
+@router.post("/{run_id}/execute", response_model=SplitRunResponse)
 def execute_split_run(
     run_id: str,
     profile: UserProfile = Depends(current_profile),
@@ -73,13 +111,20 @@ def execute_split_run(
         .order_by(SplitRunItem.priority, SplitRunItem.created_at)
     ).all()
     result = _serialize(run, items)
-    result["execution_status"] = "internal_wallet_ledger_only"
-    result["ledger_posted"] = any(item.status == "successful" for item in items)
+    result["execution_status"] = "test_mode_provider_and_ledger"
+    result["ledger_posted"] = any(
+        item.status in {
+            "successful", "payout_queued", "payout_initiated",
+            "payout_successful", "payout_failed", "payout_reversed",
+        }
+        for item in items
+    )
+    result["provider_mode"] = "test"
     result["money_moved"] = False
     return result
 
 
-@router.get("/{run_id}")
+@router.get("/{run_id}", response_model=SplitRunResponse)
 def get_split_run(
     run_id: str,
     profile: UserProfile = Depends(current_profile),

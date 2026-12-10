@@ -2,12 +2,13 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer,
-    JSON, Numeric, String, Text, UniqueConstraint,
+    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer,
+    JSON, Numeric, String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+from app.core.encrypted_string import EncryptedString
 
 
 def new_id() -> str:
@@ -41,7 +42,7 @@ class Wallet(Base):
     name: Mapped[str] = mapped_column(String(80))
     category: Mapped[str] = mapped_column(String(40))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    target_amount_kobo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    target_amount_kobo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
@@ -53,9 +54,12 @@ class Beneficiary(Base):
     name: Mapped[str] = mapped_column(String(120))
     category: Mapped[str] = mapped_column(String(40))
     bank_code: Mapped[str] = mapped_column(String(20))
-    account_number: Mapped[str] = mapped_column(String(20))
-    account_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    account_number: Mapped[str] = mapped_column(EncryptedString(128))
+    account_name: Mapped[str | None] = mapped_column(EncryptedString(512), nullable=True)
     narration: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    paystack_recipient_code: Mapped[str | None] = mapped_column(
+        String(120), nullable=True, unique=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
@@ -67,7 +71,7 @@ class SplitRuleRecord(Base):
     destination_type: Mapped[str] = mapped_column(String(12))
     destination_id: Mapped[str] = mapped_column(String(36))
     method: Mapped[str] = mapped_column(String(12))
-    fixed_amount_kobo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fixed_amount_kobo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     percentage: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
     priority: Mapped[int] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -90,10 +94,13 @@ class SalaryAccount(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("user_profiles.id", ondelete="CASCADE"), unique=True)
     provider: Mapped[str] = mapped_column(String(40))
+    provider_customer_code: Mapped[str | None] = mapped_column(
+        String(120), nullable=True, unique=True, index=True
+    )
     provider_account_id: Mapped[str] = mapped_column(String(120), unique=True)
     bank_name: Mapped[str] = mapped_column(String(100))
-    account_number: Mapped[str] = mapped_column(String(20))
-    account_name: Mapped[str] = mapped_column(String(160))
+    account_number: Mapped[str] = mapped_column(EncryptedString(128))
+    account_name: Mapped[str] = mapped_column(EncryptedString(512))
     status: Mapped[str] = mapped_column(String(20), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -130,7 +137,7 @@ class LedgerEntry(Base):
     transaction_id: Mapped[str] = mapped_column(ForeignKey("ledger_transactions.id"), index=True)
     account_id: Mapped[str] = mapped_column(ForeignKey("ledger_accounts.id"), index=True)
     direction: Mapped[str] = mapped_column(String(6))
-    amount_kobo: Mapped[int] = mapped_column(Integer)
+    amount_kobo: Mapped[int] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(String(3), default="NGN")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -147,9 +154,9 @@ class SplitRun(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("user_profiles.id", ondelete="CASCADE"), index=True)
     salary_transaction_id: Mapped[str] = mapped_column(ForeignKey("ledger_transactions.id"))
     idempotency_key: Mapped[str] = mapped_column(String(120), unique=True)
-    salary_amount_kobo: Mapped[int] = mapped_column(Integer)
-    allocated_kobo: Mapped[int] = mapped_column(Integer, default=0)
-    remaining_kobo: Mapped[int] = mapped_column(Integer)
+    salary_amount_kobo: Mapped[int] = mapped_column(BigInteger)
+    allocated_kobo: Mapped[int] = mapped_column(BigInteger, default=0)
+    remaining_kobo: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(24), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -162,10 +169,16 @@ class ProviderWebhookEvent(Base):
     event_key: Mapped[str] = mapped_column(String(180), nullable=False)
     event_type: Mapped[str] = mapped_column(String(80), nullable=False)
     external_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    amount_kobo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    amount_kobo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    normalized_data: Mapped[dict] = mapped_column(
+        JSON, default=dict, server_default=text("'{}'"), nullable=False
+    )
     processing_status: Mapped[str] = mapped_column(String(32), default="received", nullable=False)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     __table_args__ = (
@@ -183,8 +196,8 @@ class SplitRunItem(Base):
     destination_type: Mapped[str] = mapped_column(String(12), nullable=False)
     destination_id: Mapped[str] = mapped_column(String(36), nullable=False)
     priority: Mapped[int] = mapped_column(Integer, nullable=False)
-    requested_kobo: Mapped[int] = mapped_column(Integer, nullable=False)
-    available_kobo: Mapped[int] = mapped_column(Integer, nullable=False)
+    requested_kobo: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    available_kobo: Mapped[int] = mapped_column(BigInteger, nullable=False)
     status: Mapped[str] = mapped_column(String(40), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -193,6 +206,34 @@ class SplitRunItem(Base):
         CheckConstraint("requested_kobo > 0"),
         CheckConstraint("available_kobo >= 0"),
     )
+
+
+class BeneficiaryPayout(Base):
+    __tablename__ = "beneficiary_payouts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("user_profiles.id", ondelete="CASCADE"), index=True
+    )
+    split_run_item_id: Mapped[str] = mapped_column(
+        ForeignKey("split_run_items.id", ondelete="CASCADE"), unique=True
+    )
+    beneficiary_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    amount_kobo: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    provider_reference: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    provider_transfer_code: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    provider_recipient_code: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    __table_args__ = (CheckConstraint("amount_kobo > 0"),)
 
 
 class AuditLog(Base):

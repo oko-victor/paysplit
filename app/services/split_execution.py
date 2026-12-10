@@ -2,7 +2,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    LedgerAccount, LedgerEntry, Notification, SplitRun, SplitRunItem, Wallet, SalaryAccount,
+    Beneficiary, BeneficiaryPayout, LedgerAccount, LedgerEntry, Notification,
+    SplitRun, SplitRunItem, Wallet, SalaryAccount,
 )
 from app.services.ledger import EntryInput, LedgerValidationError, post_ledger_transaction
 from app.services.audit import record_audit_event
@@ -24,7 +25,7 @@ def _account_balance(db: Session, account_id: str) -> int:
 
 
 def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: str) -> SplitRun:
-    """Post wallet allocations once. Beneficiary rules remain pending provider payout."""
+    """Post wallet allocations and reserve beneficiary transfers exactly once."""
     run = db.scalar(select(SplitRun).where(
         SplitRun.id == run_id, SplitRun.user_id == user_id
     ).with_for_update())
@@ -75,13 +76,76 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
             continue
 
         if item.destination_type == "beneficiary":
-            item.status = "pending_external_transfer"
+            beneficiary = db.scalar(select(Beneficiary).where(
+                Beneficiary.id == item.destination_id,
+                Beneficiary.user_id == user_id,
+            ).with_for_update())
+            if beneficiary is None:
+                raise SplitExecutionError("A beneficiary destination no longer exists")
+            available = min(
+                max(_account_balance(db, salary_ledger.id), 0),
+                remaining_planned_allocation,
+            )
+            if item.requested_kobo > available:
+                item.available_kobo = max(available, 0)
+                item.status = "skipped_insufficient_funds"
+                skipped += 1
+                db.flush()
+                continue
+
+            payout_holding = db.scalar(select(LedgerAccount).where(
+                LedgerAccount.user_id == user_id,
+                LedgerAccount.account_type == "beneficiary_payout_holding",
+                LedgerAccount.reference_id == item.id,
+                LedgerAccount.currency == "NGN",
+            ))
+            if payout_holding is None:
+                payout_holding = LedgerAccount(
+                    user_id=user_id,
+                    account_type="beneficiary_payout_holding",
+                    reference_id=item.id,
+                    currency="NGN",
+                )
+                db.add(payout_holding)
+                db.flush()
+
+            payout = db.scalar(select(BeneficiaryPayout).where(
+                BeneficiaryPayout.split_run_item_id == item.id
+            ))
+            if payout is None:
+                payout = BeneficiaryPayout(
+                    user_id=user_id,
+                    split_run_item_id=item.id,
+                    beneficiary_id=beneficiary.id,
+                    amount_kobo=item.requested_kobo,
+                    provider_reference=f"paysplit-{item.id}"[:120],
+                    status="pending",
+                )
+                db.add(payout)
+            try:
+                post_ledger_transaction(
+                    db,
+                    user_id=user_id,
+                    transaction_type="beneficiary_payout_reserved",
+                    idempotency_key=f"split:{run.id}:beneficiary:{item.id}:reserve",
+                    entries=[
+                        EntryInput(salary_ledger.id, "debit", item.requested_kobo),
+                        EntryInput(payout_holding.id, "credit", item.requested_kobo),
+                    ],
+                    commit=False,
+                )
+            except LedgerValidationError as error:
+                raise SplitExecutionError(str(error)) from error
+            item.status = "payout_queued"
+            item.available_kobo = available
+            remaining_planned_allocation -= item.requested_kobo
             external_pending += 1
+            db.flush()
             continue
 
         wallet = db.scalar(select(Wallet).where(
             Wallet.id == item.destination_id, Wallet.user_id == user_id
-        ))
+        ).with_for_update())
         if wallet is None:
             raise SplitExecutionError("A wallet destination no longer exists")
 
@@ -132,7 +196,11 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
 
     current_balance = max(_account_balance(db, salary_ledger.id), 0)
     run.allocated_kobo = sum(
-        item.requested_kobo for item in items if item.status == "successful"
+        item.requested_kobo
+        for item in items
+        if item.status in {
+            "successful", "payout_queued", "payout_initiated", "payout_successful"
+        }
     )
     run.remaining_kobo = current_balance
     if external_pending and not wallet_successes:
@@ -155,7 +223,7 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
         title = "Split completed"
         message = (
             f"Your split completed. NGN {run.allocated_kobo / 100:,.2f} "
-            "was allocated to internal wallets. Beneficiary bank transfers are not included."
+            "was allocated to internal wallets."
         )
     elif run.status == "partially_completed":
         notification_type = "split.partially_completed"
@@ -168,8 +236,7 @@ def execute_internal_wallet_allocations(db: Session, *, user_id: str, run_id: st
         notification_type = "split.pending_external_transfer"
         title = "Split awaiting bank transfer"
         message = (
-            "Your split plan includes beneficiary transfers that are awaiting provider "
-            "processing. No bank transfer has been sent yet."
+            "Your split plan includes beneficiary transfers queued for provider processing."
         )
     else:
         notification_type = "split.failed"

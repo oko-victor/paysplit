@@ -1,9 +1,14 @@
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
 def naira_to_kobo(value: str | int | Decimal) -> int:
     """Convert a naira amount to integer kobo without binary floating-point."""
-    amount = Decimal(str(value))
+    if isinstance(value, bool):
+        raise ValueError("Amount must be a finite, non-negative value")
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as error:
+        raise ValueError("Amount must be a finite, non-negative value") from error
     if not amount.is_finite() or amount < 0:
         raise ValueError("Amount must be a finite, non-negative value")
     return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))

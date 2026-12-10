@@ -13,7 +13,9 @@ from app.db import get_db
 from app.models import (
     AuditLog,
     Beneficiary,
+    BeneficiaryPayout,
     LedgerTransaction,
+    ProviderWebhookEvent,
     SalaryAccount,
     SplitRun,
     SplitRunItem,
@@ -127,9 +129,93 @@ def admin_dashboard(admin: dict = Depends(current_admin), db: Session = Depends(
         "beneficiaries": db.scalar(select(func.count()).select_from(Beneficiary)) or 0,
         "split_rules": db.scalar(select(func.count()).select_from(SplitRuleRecord)) or 0,
         "split_runs": db.scalar(select(func.count()).select_from(SplitRun)) or 0,
+        "pending_provider_events": db.scalar(
+            select(func.count()).select_from(ProviderWebhookEvent).where(
+                ProviderWebhookEvent.processing_status.in_(
+                    ["awaiting_reconciliation", "awaiting_account_mapping"]
+                )
+            )
+        ) or 0,
+        "provider_events_with_retries": db.scalar(
+            select(func.count()).select_from(ProviderWebhookEvent).where(
+                ProviderWebhookEvent.retry_count > 0,
+                ProviderWebhookEvent.processing_status.in_(
+                    ["awaiting_reconciliation", "awaiting_account_mapping"]
+                ),
+            )
+        ) or 0,
+        "pending_beneficiary_payouts": db.scalar(
+            select(func.count()).select_from(BeneficiaryPayout).where(
+                BeneficiaryPayout.status.in_(["pending", "transfer_initiated"])
+            )
+        ) or 0,
+        "beneficiary_payouts_with_retries": db.scalar(
+            select(func.count()).select_from(BeneficiaryPayout).where(
+                BeneficiaryPayout.retry_count > 0,
+                BeneficiaryPayout.status.in_(["pending", "transfer_initiated"]),
+            )
+        ) or 0,
     }
     _audit_admin(db, admin, "admin.dashboard_viewed", "dashboard")
     return result
+
+
+@router.get("/provider-work")
+def admin_provider_work(
+    limit: int = 50,
+    offset: int = 0,
+    admin: dict = Depends(current_admin),
+    db: Session = Depends(get_db),
+):
+    """Show queued provider work without returning webhook payloads or bank details."""
+    _pagination(limit, offset)
+    pending_statuses = ["awaiting_reconciliation", "awaiting_account_mapping"]
+    events = db.scalars(
+        select(ProviderWebhookEvent)
+        .where(ProviderWebhookEvent.processing_status.in_(pending_statuses))
+        .order_by(ProviderWebhookEvent.received_at, ProviderWebhookEvent.id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    payouts = db.scalars(
+        select(BeneficiaryPayout)
+        .where(BeneficiaryPayout.status.in_(["pending", "transfer_initiated"]))
+        .order_by(BeneficiaryPayout.created_at, BeneficiaryPayout.id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    _audit_admin(db, admin, "admin.provider_work_viewed", "provider_work")
+    return {
+        "events": [
+            {
+                "id": event.id,
+                "event_type": event.event_type,
+                "external_reference": event.external_reference,
+                "processing_status": event.processing_status,
+                "retry_count": event.retry_count,
+                "next_attempt_at": event.next_attempt_at,
+                "last_error_code": event.last_error_code,
+                "received_at": event.received_at,
+            }
+            for event in events
+        ],
+        "payouts": [
+            {
+                "id": payout.id,
+                "split_run_item_id": payout.split_run_item_id,
+                "provider_reference": payout.provider_reference,
+                "amount_kobo": payout.amount_kobo,
+                "status": payout.status,
+                "retry_count": payout.retry_count,
+                "next_attempt_at": payout.next_attempt_at,
+                "last_error_code": payout.last_error_code,
+                "created_at": payout.created_at,
+            }
+            for payout in payouts
+        ],
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @router.get("/users")
