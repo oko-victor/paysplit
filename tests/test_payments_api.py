@@ -135,7 +135,7 @@ def test_paystack_webhook_is_idempotent_and_does_not_post_ledger(payment_client)
 
     assert first.status_code == 202
     assert first.json()["duplicate"] is False
-    assert first.json()["processing_status"] == "awaiting_reconciliation"
+    assert first.json()["processing_status"] == "unmatched_reference"
     assert second.status_code == 202
     assert second.json()["duplicate"] is True
 

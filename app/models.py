@@ -28,6 +28,7 @@ class UserProfile(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     kyc_status: Mapped[str] = mapped_column(String(24), default="not_started", nullable=False)
     expected_salary_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    auto_split_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     __table_args__ = (CheckConstraint("expected_salary_day IS NULL OR expected_salary_day BETWEEN 1 AND 31"),)
@@ -152,6 +153,25 @@ class SplitRun(Base):
     remaining_kobo: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(24), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PaymentIntent(Base):
+    __tablename__ = "payment_intents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("user_profiles.id", ondelete="CASCADE"), index=True)
+    reference: Mapped[str] = mapped_column(String(120), unique=True)
+    amount_kobo: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="NGN")
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("amount_kobo > 0"),
+        CheckConstraint("status IN ('pending', 'confirmed')"),
+        Index("ix_payment_intents_user_created", "user_id", "created_at"),
+    )
 
 
 class ProviderWebhookEvent(Base):

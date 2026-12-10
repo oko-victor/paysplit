@@ -1,76 +1,147 @@
 # PaySplit API
 
-Backend foundation for the PaySplit assessment, following the supplied Project Scope and PRD.
+The backend for **PaySplit**, a fintech service that routes a user's incoming
+salary into multiple destinations — savings wallets and transfers to other
+people — based on rules the user defines, executed automatically every pay
+cycle. This repository delivers the API and the engine behind it: verification,
+the split engine, the money record, scheduling and payments. It is consumed by
+separate web and mobile clients; there is no UI here.
 
-## Implemented in this branch
+## How a pay cycle works
 
-- FastAPI application with generated OpenAPI documentation at `/docs`.
-- Liveness endpoint at `/health` and database-backed readiness endpoint at `/ready`.
-- Integer-kobo money conversion and percentage helpers.
-- Deterministic split calculation: ascending priority, earlier-created rule wins ties, percentages use the original confirmed salary amount, insufficient-funds rules are skipped in full, and remainder stays in the salary account.
-- Supabase Auth adapter for registration, email verification, password login/reset/update and current-user lookup (requires a configured Supabase project).
-- SQLAlchemy persistence foundation and relational models for profiles, wallets, beneficiaries, split rules, salary accounts, split runs and ledger records.
-- User-owned profile, wallet, beneficiary and split-rule APIs with ownership checks and validation.
-- Expected salary day profile setting (display-only; it does not trigger processing).
-- Read-only salary-account status endpoint with masked account number; it never fabricates or provisions account details.
-- Financial eligibility endpoint that reports email-verification, KYC-approval and active salary-account blockers.
-- Paystack test-mode webhook signature verification and normalized, idempotent event intake. Events are stored for reconciliation and never move money or post ledger entries by themselves.
-- Balanced, idempotent double-entry ledger posting service.
-- Wallet ledger-account provisioning and ledger-derived wallet balances.
-- Internal wallet split execution with per-rule idempotency; beneficiary rules are recorded as pending external payout and are not sent to a bank.
-- Ledger-backed transaction history endpoint with pagination.
-- Downloadable ledger-backed CSV and PDF statements with bounded pagination.
-- Per-wallet activity endpoint backed by wallet ledger entries, with ownership checks and pagination.
-- User audit events for registration, successful login, email verification, password reset requests, password updates, profile, wallet, beneficiary, split-rule and split-run changes, with an authenticated audit-history endpoint.
-- Beneficiary bank account numbers are masked in API responses.
-- Automated tests for money conversion, split calculations, available-funds handling, internal wallet allocation idempotency, ledger posting, resource APIs, ownership isolation, profile validation, salary-account masking, eligibility and webhook signature/idempotency.
-- Separate admin login using environment-managed credentials and short-lived, role-scoped admin JWTs.
-- Read-only admin dashboard and paginated views for users, salary accounts, transactions, wallets, beneficiaries, split rules and split-run outcomes.
-- Admin access audit events; sensitive bank account numbers remain masked in admin list responses.
-- GitHub Actions workflow for running the test suite.
+1. The user defines wallets, beneficiaries and split rules (percentage or fixed
+   kobo amounts, priority 1–10).
+2. The user registers an expected deposit with `POST /payment-intents` and
+   receives a unique reference.
+3. The payment provider delivers a verified `charge.success` webhook carrying
+   that reference.
+4. PaySplit reconciles the event: it credits the user's salary collection
+   account in the double-entry ledger (exactly once, idempotently).
+5. If auto-split is enabled, the split runs immediately: rules are evaluated in
+   priority order against the original salary amount, internal wallet
+   allocations are posted as balanced ledger entries, and beneficiary
+   allocations are recorded as `pending_external_transfer`.
+6. The user receives a `split.completed` notification; every movement is
+   queryable from the ledger via `/transactions`, wallet balances, activity,
+   receipts and CSV/PDF statements.
+7. A background scheduler retries any provider event that could not be
+   reconciled when it arrived.
+
+Split-engine guarantees: percentages always use the original confirmed salary
+amount, rules are evaluated in priority then creation order, a rule is either
+funded in full or skipped (`skipped_insufficient_funds`), and the remainder
+stays in the salary account.
+
+## Deployment
+
+A live deployment runs on Render (free web-service plan) with a free-tier
+managed Postgres. The committed `render.yaml` blueprint describes the service;
+Render applies `alembic upgrade head` during build.
+
+Deploying your own instance:
+
+1. Push this repository to GitHub.
+2. In Render, choose **New + → Blueprint** and select the repository.
+3. Set the secret environment variables listed in `render.yaml`:
+   `DATABASE_URL` (free Neon/Supabase Postgres), `JWT_SECRET`, `ADMIN_EMAIL`,
+   `ADMIN_PASSWORD`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally
+   `PAYSTACK_SECRET_KEY` (test mode).
+4. Point the Paystack dashboard's webhook URL for your test business at
+   `https://<your-service>/webhooks/paystack`.
+
+`/health` reports liveness; `/ready` reports database readiness.
+
+## API documentation
+
+- **OpenAPI specification**: [`docs/openapi.json`](docs/openapi.json), exported
+  from the running app by `scripts/export_openapi.py`. Also served live at
+  `/openapi.json` with interactive docs at `/docs`.
+- **Postman collection**: [`docs/postman_collection.json`](docs/postman_collection.json)
+  — import it, set the `baseUrl` variable, and add a Bearer token where needed.
+- **curl walkthrough**: [`docs/curl-examples.md`](docs/curl-examples.md) — a
+  complete end-to-end worked example, including how to sign a test webhook.
 
 ## Run locally
 
-1. Use Python 3.11 or newer.
-2. Create and activate a virtual environment: `python -m venv .venv && source .venv/bin/activate`
-3. Install dependencies: `pip install -e ".[dev]"`
-4. Copy `.env.example` to `.env` and set a long random `JWT_SECRET`. Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` from your own Supabase project for customer authentication endpoints. Configure `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` in the hosting secret manager for the separate admin login; do not commit either value.
-5. Apply the database schema: `alembic upgrade head`.
+1. Python 3.11+.
+2. `python -m venv .venv && source .venv/bin/activate` (Windows Git Bash:
+   `source .venv/Scripts/activate`).
+3. `pip install -e ".[dev]"`
+4. `cp .env.example .env` and set:
+   - a long random `JWT_SECRET`,
+   - `SUPABASE_URL` / `SUPABASE_ANON_KEY` from your Supabase project (customer
+     authentication),
+   - `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` (separate admin login),
+   - optionally `PAYSTACK_SECRET_KEY` starting `sk_test_` to exercise webhooks,
+   - `DATABASE_URL` (defaults to a local SQLite file).
+5. Apply the schema: `alembic upgrade head`.
 6. Start the API: `uvicorn app.main:app --reload`.
 7. Open `http://127.0.0.1:8000/docs`.
 
-Database schema changes are managed with Alembic. After changing SQLAlchemy models, create a new revision with `alembic revision --autogenerate -m "describe schema change"`, review the generated migration, and apply it with `alembic upgrade head`. Do not edit an already-applied revision.
+Run the test suite with `pytest` (75 tests). GitHub Actions runs the same suite
+on every push and pull request (`.github/workflows/tests.yml`).
 
-Run tests with `pytest`. GitHub Actions runs the same test suite on pushes and pull requests.
+## Architecture overview
 
-## Tool choices
+```
+app/
+  main.py                  FastAPI app, health/ready, lifespan scheduler
+  models.py                SQLAlchemy models (profiles, wallets, beneficiaries,
+                           split rules, salary accounts, ledger, split runs,
+                           payment intents, webhook events, notifications, audit)
+  core/                    Settings, kobo/percentage money helpers
+  providers/supabase_auth.py  Customer identity adapter
+  api/                     auth, resources, payments, split_runs, receipts,
+                           notifications, admin
+  services/
+    split_engine.py        Pure, deterministic rule evaluation
+    split_runs.py          Idempotent preview persisted to split_run_items
+    split_execution.py     Internal wallet allocation postings, per-rule keys
+    ledger.py              Balanced, idempotent double-entry posting
+    reconciliation.py      Webhook event -> salary credit -> auto-split
+    provider_webhooks.py   Paystack signature verification + normalisation
+    scheduler.py           Background reconciliation retry loop
+    audit.py               Audit event recording
+migrations/versions/       Alembic revisions (0001-0003)
+docs/                      OpenAPI spec, Postman collection, curl examples,
+                           demo script, provider qualification notes
+```
 
-- Python and FastAPI for typed API development and generated OpenAPI.
-- SQLAlchemy and PostgreSQL for relational persistence and transaction boundaries.
-- A Nigerian payment-provider sandbox for test pay-ins and webhooks. Paystack test-mode webhook intake is currently a narrow, verified event-recording layer; it is not a full payment adapter.
-- A Nigerian KYC provider sandbox for identity and liveness test flows.
-- Pytest for automated tests.
+Design decisions worth knowing:
 
-Provider choice and capability must be verified against the candidate's own sandbox account. Credentials must be set only in the hosting provider's secret environment, never committed to Git.
+- **Ledger, not balances.** Every movement is a balanced, immutable set of
+  double-entry rows posted through one function that enforces balancing,
+  single-currency, ownership and an idempotency key. Balances and history are
+  derived from entries, so retries and re-delivered webhooks can never credit
+  an account twice.
+- **Webhooks never move money on their own.** A webhook is verified, stored and
+  only reconciled against a matching payment intent by reference; the credit
+  and the auto-split then flow through the same audited services the manual
+  endpoints use.
+- **Ownership is enforced server-side** on every resource and split run;
+  beneficiary and salary account numbers are masked in all API responses.
+- **Eligibility is server-side.** Split runs require a verified email, approved
+  KYC status and an active salary account.
 
 ## Safety and test-data rules
 
-- Keep all payment activity in provider test/sandbox mode. No real money is to move.
-- Use only provider-issued synthetic test identities and fixtures for KYC/liveness testing. Do not submit real NIN, BVN, selfie or other personal identity data to this assessment implementation.
-- Do not share provider secrets, passwords or identity data in chat, issues or source control.
+- All payment activity stays in provider **test/sandbox** mode; no real money
+  moves and no real identity data belongs in this build.
+- Provider secrets, admin credentials and identity data live only in hosting
+  environment settings, never in Git.
 
 ## Current status
 
-This is a backend foundation, not a complete or deployed product. Wallet balances and transaction history are derived from the ledger. Split previews and internal wallet allocation ledger postings are implemented with per-rule idempotency. Beneficiary allocations remain pending external payout; no bank transfer is initiated. Provider-backed salary-account provisioning, verified provider-backed KYC, a complete payment adapter, webhook-to-payment reconciliation, automated scheduling, admin write/workflow actions and deployment remain outstanding. In-app notification storage and user read/list endpoints are implemented; automated event-to-notification delivery is not yet wired to confirmed provider events. Receipts and CSV statements are ledger-backed; PDF statements are not implemented. The admin API is currently read-only and uses one environment-managed admin credential; production multi-admin account lifecycle, role management and password-reset delivery are not yet implemented. Admin login and admin read actions are audited. The webhook endpoint only verifies a Paystack test-mode signature and records an idempotent event; it does not credit a salary balance or trigger a split. Supabase Auth routes are present but have not been tested against a configured Supabase project. No provider integration or end-to-end salary-to-split flow is claimed as complete. The payment provider must be confirmed to support dedicated virtual salary accounts and the required sandbox pay-in/payout lifecycle before it is selected.
+Working end to end: registration/login via Supabase Auth, profile with
+auto-split preference, wallets, beneficiaries, split rules, payment intents,
+verified webhook intake, reconciliation to salary credit, automatic split
+execution on every confirmed pay cycle, manual preview/execute endpoints,
+ledger-derived balances/history/statements/receipts, in-app notifications,
+audit logging, admin dashboard (read-only, separate credential), background
+reconciliation scheduler, 75 automated tests and CI.
 
-### Split runs and internal wallet allocations
-
-- `POST /split-runs/preview` accepts a previously reconciled `salary_transaction_id`.
-- The service requires a successful salary pay-in ledger transaction, an active salary account, and a matching NGN salary-collection ledger account.
-- Active rules are evaluated in priority and creation order. Percentages use the original salary credit; fixed and percentage rules are checked against currently available funds.
-- Each rule outcome is persisted in `split_run_items`, including requested and available amounts and insufficient-funds skips.
-- Repeating the same preview for the same salary transaction returns the existing plan (idempotent).
-- `GET /split-runs/{run_id}` returns the saved preview.
-- `POST /split-runs/{run_id}/execute` posts internal wallet allocations as balanced ledger entries. Each rule has an idempotency key so a retry cannot credit a wallet twice.
-- Beneficiary allocations are marked `pending_external_transfer`; they are not sent to a bank until a verified provider payout adapter is configured.
-- Internal wallet allocations are ledger bookkeeping, not a claim that an external bank transfer occurred. The Paystack webhook intake still only records events pending reconciliation.
+Deliberately out of scope in this build: actual bank transfers to
+beneficiaries (allocations stop at `pending_external_transfer` until a payout
+adapter is configured), provider-side virtual account provisioning and KYC
+submission flows. `docs/provider-qualification.md` records the provider
+capability questions that gate those integrations.

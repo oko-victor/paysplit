@@ -17,6 +17,7 @@ router = APIRouter(tags=["user resources"])
 
 class ProfileUpdate(BaseModel):
     expected_salary_day: int | None = Field(default=None, ge=1, le=31)
+    auto_split_enabled: bool | None = None
 
 
 class WalletCreate(BaseModel):
@@ -79,6 +80,7 @@ def get_profile(profile: UserProfile = Depends(current_profile)):
         "email_verified": profile.email_verified,
         "kyc_status": profile.kyc_status,
         "expected_salary_day": profile.expected_salary_day,
+        "auto_split_enabled": profile.auto_split_enabled,
     }
 
 
@@ -88,14 +90,23 @@ def update_profile(
     profile: UserProfile = Depends(current_profile),
     db: Session = Depends(get_db),
 ):
-    db.execute(
-        update(UserProfile)
-        .where(UserProfile.id == profile.id)
-        .values(expected_salary_day=payload.expected_salary_day)
-    )
-    record_audit_event(db, user_id=profile.id, action="profile.updated", entity_type="profile", entity_id=profile.id, details={"changed_fields": ["expected_salary_day"]})
-    db.commit()
-    profile.expected_salary_day = payload.expected_salary_day
+    values: dict = {}
+    if payload.expected_salary_day is not None:
+        values["expected_salary_day"] = payload.expected_salary_day
+    if payload.auto_split_enabled is not None:
+        values["auto_split_enabled"] = payload.auto_split_enabled
+    if values:
+        db.execute(
+            update(UserProfile)
+            .where(UserProfile.id == profile.id)
+            .values(**values)
+        )
+        record_audit_event(db, user_id=profile.id, action="profile.updated", entity_type="profile", entity_id=profile.id, details={"changed_fields": sorted(values)})
+        db.commit()
+    if payload.expected_salary_day is not None:
+        profile.expected_salary_day = payload.expected_salary_day
+    if payload.auto_split_enabled is not None:
+        profile.auto_split_enabled = payload.auto_split_enabled
     return get_profile(profile)
 
 

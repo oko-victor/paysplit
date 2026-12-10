@@ -1,0 +1,50 @@
+# Render (render.com) blueprint for the PaySplit API.
+#
+# Deploy: push this repo to GitHub, then in Render choose "New +" ->
+# "Blueprint" and select the repository. Render creates the web service.
+#
+# The free web-service plan needs an external Postgres for DATABASE_URL.
+# Create a free database on neon.tech (or use the Supabase project you
+# already configured for auth), then set DATABASE_URL in the Render
+# dashboard as a secret environment variable.
+#
+# Required secret environment variables (set in the Render dashboard):
+#   DATABASE_URL          e.g. postgresql://... (Neon/Supabase, free tier)
+#   JWT_SECRET            long random string
+#   ADMIN_EMAIL           admin login email
+#   ADMIN_PASSWORD        strong admin password
+#   SUPABASE_URL          your Supabase project URL (user auth)
+#   SUPABASE_ANON_KEY     your Supabase anon key
+#   PAYSTACK_SECRET_KEY   sk_test_... (optional; enables webhook intake)
+
+services:
+  - type: web
+    name: paysplit-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -e . && alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: "3.12"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SCHEDULER_ENABLED
+        value: "true"
+      - key: SCHEDULER_INTERVAL_SECONDS
+        value: "60"
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false

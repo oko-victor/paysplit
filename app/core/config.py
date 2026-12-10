@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     supabase_anon_key: str | None = None
     supabase_service_role_key: str | None = None
     resend_api_key: str | None = None
+    scheduler_enabled: bool = True
+    scheduler_interval_seconds: int = 60
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

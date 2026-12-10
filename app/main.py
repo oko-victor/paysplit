@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,12 +15,25 @@ from app.api.receipts import router as receipts_router
 from app.api.notifications import router as notifications_router
 from app.core.config import settings
 from app.db import get_db
+from app.services.scheduler import start_scheduler
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    scheduler_task = start_scheduler()
+    try:
+        yield
+    finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            await asyncio.gather(scheduler_task, return_exceptions=True)
 
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.5.0",
+    version="0.6.0",
     description="Backend API for salary allocation, wallets, beneficiaries and split execution.",
+    lifespan=lifespan,
 )
 
 app.include_router(auth_router)
